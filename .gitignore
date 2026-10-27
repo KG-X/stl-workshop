@@ -1,0 +1,15 @@
+# 构建目录（双端 preset 各自的输出都在这里）
+build/
+
+# CMake 个人覆盖（每人本地不同，不入库）
+CMakeUserPresets.json
+
+# 手工编译的散落产物（第 1 课彩蛋会产生）
+*.obj
+*.dll
+*.lib
+*.exe
+
+# 系统杂物
+Thumbs.db
+Desktop.ini

@@ -1,0 +1,39 @@
+# CMake 最低版本要求
+cmake_minimum_required(VERSION 3.21)
+
+# 项目定义
+project(stl
+    VERSION     0.1.0
+    DESCRIPTION "手写 STL 风格容器的学习工程"
+    LANGUAGES   CXX)
+
+# 语言标准：C++17，且禁止编译器扩展
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+# 警告与编码：按编译器各选最佳实践
+if(MSVC)
+    # /utf-8 尤其关键：MSVC 默认按本地码页（中文系统是 GBK）读源文件，
+    # 不加它，我们带中文注释的 UTF-8 源文件会乱码甚至报错
+    add_compile_options(/W4 /permissive- /utf-8)
+else()
+    add_compile_options(-Wall -Wextra -Wpedantic)
+endif()
+
+# 启用测试
+enable_testing()
+
+# stl 学习库：现阶段 header-only（INTERFACE 即"只有头文件"）；
+# M1 写 string.cpp 时会升级为 STATIC 库，这是一节现成的进化课
+add_library(stl INTERFACE)
+target_include_directories(stl INTERFACE include)
+
+# 示例程序（库的"消费者"）
+add_executable(hello examples/hello.cpp)
+target_link_libraries(hello PRIVATE stl)
+
+# 最简测试：M1 引入微型断言框架前的过渡形态
+add_executable(test_version tests/test_version.cpp)
+target_link_libraries(test_version PRIVATE stl)
+add_test(NAME version COMMAND test_version)
