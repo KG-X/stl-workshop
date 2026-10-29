@@ -69,7 +69,7 @@ E:\Code\STL\                  ← 仓库根 = 课程容器
 
 - [x] 第 0 课 · 双端环境验证（2026-10-27）
 - [x] 第 1 课 · 工程骨架：git init、目录、CMakeLists、CMakePresets、.gitignore / .gitattributes、hello world 双端构建；彩蛋：cl.exe 与 g++ 手工编译各一次（2026-10-27 双端验收通过）
-- [ ] 第 2 课 · 调试闭环：Windows cppvsdbg + WSL gdb 各实战一次，抓教师埋的 bug
+- [x] 第 2 课 · 调试闭环：Windows cppvsdbg + WSL gdb 各实战一次，抓教师埋的 bug（2026-10-29 双端验收通过）
 - [ ] 第 3 课 · AI 规范落地：.clang-format、.editorconfig、AGENTS.md、README.md、提交规范
 
 ### 阶段 B：实现 String（M1 → M8，每里程碑走 §6 SOP）

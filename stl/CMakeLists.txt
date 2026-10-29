@@ -37,3 +37,7 @@ target_link_libraries(hello PRIVATE stl)
 add_executable(test_version tests/test_version.cpp)
 target_link_libraries(test_version PRIVATE stl)
 add_test(NAME version COMMAND test_version)
+
+
+# 第 2 课调试训练靶场（故意埋了 bug 的练习程序）
+add_executable(debug_demo examples/debug_demo.cpp)
