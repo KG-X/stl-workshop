@@ -41,6 +41,7 @@
 | D7 | 构建入口 | CMakePresets.json（version 3）：`win-msvc` / `linux-ninja` 双 preset | 两端同一命令：`cmake --preset <名>` |
 | D8 | 命名 | 文件/目录名用 ASCII，内容可中文 | 工具链与 AI 兼容性最佳（本文档即此规则首例） |
 | D9 | 仓库分层 | 仓库根 = 课程容器（git 治理 + docs）；`stl/` = 完整独立 CMake 工程（库与 tests/examples 同住） | 兑现"独立成活"承诺；贴近 fmt/spdlog 式库仓库形态 |
+| D10 | 代码风格 | clang-format：Google 基线 + 4 空格 + 100 列 + 指针贴类型 + Stroustrup 大括号（函数体换行、控制语句同行、else/catch 另起） | 学员拍板；风格交工具执行，人只审阅 |
 
 ## 4. 目标目录结构（第 1 课落地）
 
@@ -70,7 +71,7 @@ E:\Code\STL\                  ← 仓库根 = 课程容器
 - [x] 第 0 课 · 双端环境验证（2026-10-27）
 - [x] 第 1 课 · 工程骨架：git init、目录、CMakeLists、CMakePresets、.gitignore / .gitattributes、hello world 双端构建；彩蛋：cl.exe 与 g++ 手工编译各一次（2026-10-27 双端验收通过）
 - [x] 第 2 课 · 调试闭环：Windows cppvsdbg + WSL gdb 各实战一次，抓教师埋的 bug（2026-10-29 双端验收通过）
-- [ ] 第 3 课 · AI 规范落地：.clang-format、.editorconfig、AGENTS.md、README.md、提交规范
+- [x] 第 3 课 · AI 规范落地：.clang-format、.editorconfig、AGENTS.md、README.md、提交规范（2026-10-29 验收通过；风格含 Stroustrup 大括号）
 
 ### 阶段 B：实现 String（M1 → M8，每里程碑走 §6 SOP）
 

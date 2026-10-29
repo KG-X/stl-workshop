@@ -1,0 +1,66 @@
+# AGENTS.md · 项目 AI 协作规范
+
+> 所有 AI 助手接入本工程的第一份必读。人与 AI 的职责边界以此为准。
+> 配套文档：teaching-plan.md（位于 docs/，教学计划与决策记录）。
+
+## 1. 红线：这是学习工程
+
+- `String`、`Vector` 等容器的**实现体必须由学员亲手完成**，AI **不得代写**任务范围内的实现代码。
+- AI 可以：讲解概念、出设计思考题、提供接口骨架（声明 + 注释，不含实现体）、
+  review 代码（分级：🔴错误 / 🟡建议 / 🔵风格）、生成纯模板性配置文件（需学员批准）。
+- 学员随时可对具体任务宣布"这个你来改"，授权仅对当次任务有效。
+
+## 2. 目录地图
+
+| 路径 | 内容 |
+|---|---|
+| `stl/` | 库工程本体：独立 CMake 工程（`include/stl/`、`src/`、`tests/`、`examples/`） |
+| `docs/teaching-plan.md` | 教学计划（活文档：进度勾选、决策记录 ADR） |
+| `AGENTS.md` | 本文件 |
+| `README.md` | 课程门面与双端命令表 |
+
+## 3. 构建与验证（唯一入口）
+
+所有命令在 `stl/` 目录下执行，双端等价：
+
+```bash
+# Windows（MSVC / VS 生成器 / 多配置）
+cmake --preset win-msvc
+cmake --build --preset win-msvc-debug
+ctest --preset win-msvc-debug
+
+# WSL（g++ / Ninja / 单配置）
+cmake --preset linux-ninja
+cmake --build --preset linux-ninja
+ctest --preset linux-ninja
+```
+
+- 调试：VSCode 双端配置见 `.vscode/launch.json`（Windows: cppvsdbg；WSL: cppdbg + gdb）。
+- 验收标准：**双端构建通过 + `ctest` 100%**。任何改动在宣告完成前必须过此门。
+
+## 4. 代码规范
+
+- C++17，禁用编译器扩展（`CMAKE_CXX_EXTENSIONS OFF`）。
+- 格式化只看 `.clang-format`（Google 基线 + 4 空格 + 100 列）；交付前格式化。
+- 换行 LF、编码 UTF-8（`.gitattributes` / `.editorconfig` 保障）。
+- 命名对齐 `std`：类型 `CamelCase`，函数/变量 `snake_case`，私有成员 `_` 后缀（如 `data_`、`size_`）。
+- 注释用中文，只写代码表达不了的约束（不变量、取舍原因），不复述代码。
+
+## 5. 测试纪律
+
+- 每个里程碑必须先有测试再算完成；`ctest` 为唯一验收入口。
+- 测试不依赖 `<cassert>`（Release 的 `NDEBUG` 会将其静默移除）；使用自建断言框架（M1 引入）。
+- 测试文件命名 `tests/test_*.cpp`。
+
+## 6. 提交规范
+
+- 轻量 conventional commits：`feat:` / `fix:` / `test:` / `docs:` / `chore:` / `style:`。
+- 纯格式化改动单独用 `style:` 提交，与逻辑变更隔离（便于日后 git blame 时忽略）。
+- 每个 commit 必须可构建、双端测试全绿。
+- 高风险实验开短命分支（`experiment/*`），完成即合并并删除。
+
+## 7. 文档约定
+
+- 教学计划是活文档：完成一课即勾选；每个新决策追加到其 §3 决策记录表。
+- 双级 README：仓库根 = 课程门面；`stl/README.md` = 库门面（跟着库走）。
+- 给未来 AI 的上下文：先读本文件 → 再读 `stl/README.md` → 需要历史决策时读 `docs/teaching-plan.md` §3。
