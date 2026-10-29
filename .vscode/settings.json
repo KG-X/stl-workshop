@@ -2,4 +2,7 @@
   "cmake.sourceDirectory": "${workspaceFolder}/stl",
   "C_Cpp.default.configurationProvider": "ms-vscode.cmake-tools",
   "files.eol": "\n",
+  "editor.formatOnSave": true,
+  "files.insertFinalNewline": true,
+  "files.trimTrailingWhitespace": true
 }

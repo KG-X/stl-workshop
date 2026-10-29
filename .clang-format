@@ -1,0 +1,29 @@
+# Learning_STL 的 C++ 格式化唯一标准（人、AI、编辑器共用同一套裁判）
+# 用法：VSCode 中 Shift+Alt+F 手动格式化；校验：clang-format --dry-run --Werror <files>
+---
+Language: Cpp
+BasedOnStyle: Google
+
+# 缩进：4 空格（Google 基线是 2；容器/库代码工程界更常见 4）
+IndentWidth: 4
+TabWidth: 4
+UseTab: Never
+AccessModifierOffset: -4
+
+# 行宽 100：比 80 宽松（现代屏幕），比 120 收敛（diff 友好）
+ColumnLimit: 100
+
+# 指针/引用贴类型：char* p —— 对齐 std 源码习惯
+PointerAlignment: Left
+DerivePointerAlignment: false
+
+# include 块内自动排序（块间空行保留）
+SortIncludes: true
+IncludeBlocks: Preserve
+
+# 短小的访问器/空函数允许单行；短 if 不允许单行（可读性优先）
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: Never
+
+# 大括号：函数体换行、控制语句（if/for）同行、else/catch 另起一行（Stroustrup 风格，已实测）
+BreakBeforeBraces: Stroustrup

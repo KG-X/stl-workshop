@@ -1,0 +1,26 @@
+# https://editorconfig.org —— 编辑器的最低共识：谁打开都一个样
+# 与 .gitattributes 配合：仓库存储 LF，编辑器新建/保存也用 LF，从源头消灭换行符警告
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+# CMake / JSON / YAML 惯例 2 空格
+[*.{cmake,json,yml,yaml}]
+indent_size = 2
+
+[CMakeLists.txt]
+indent_size = 2
+
+# Markdown 行尾两空格有意义（软换行），不裁
+[*.md]
+trim_trailing_whitespace = false
+
+# Makefile 必须 Tab
+[Makefile]
+indent_style = tab
