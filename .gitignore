@@ -13,3 +13,7 @@ CMakeUserPresets.json
 # 系统杂物
 Thumbs.db
 Desktop.ini
+
+# C/C++ 扩展自动生成的本地缓存
+.vscode/c_cpp_properties.json
+.vscode/BROWSE.VC.DB*

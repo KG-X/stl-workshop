@@ -1,0 +1,27 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Windows: debug_demo (MSVC)",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/stl/build/win-msvc/Debug/debug_demo.exe",
+      "args": [],
+      "cwd": "${workspaceFolder}/stl",
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "WSL: debug_demo (gdb)",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/stl/build/linux-ninja/debug_demo",
+      "args": [],
+      "cwd": "${workspaceFolder}/stl",
+      "MIMode": "gdb",
+      "miDebuggerPath": "/usr/bin/gdb",
+      "setupCommands": [
+        { "text": "-enable-pretty-printing", "ignoreFailures": true }
+      ]
+    }
+  ]
+}

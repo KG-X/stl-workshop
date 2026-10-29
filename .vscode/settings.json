@@ -1,3 +1,5 @@
 {
-    "cmake.sourceDirectory": "${workspaceFolder}/stl"
+  "cmake.sourceDirectory": "${workspaceFolder}/stl",
+  "C_Cpp.default.configurationProvider": "ms-vscode.cmake-tools",
+  "files.eol": "\n",
 }
