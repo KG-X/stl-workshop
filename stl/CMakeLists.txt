@@ -24,10 +24,15 @@ endif()
 # 启用测试
 enable_testing()
 
-# stl 学习库：现阶段 header-only（INTERFACE 即"只有头文件"）；
-# M1 写 string.cpp 时会升级为 STATIC 库，这是一节现成的进化课
-add_library(stl INTERFACE)
-target_include_directories(stl INTERFACE include)
+# STL 学习库
+add_library(stl STATIC src/string.cpp)
+target_include_directories(stl PUBLIC include)
+
+# 测试 String
+add_executable(test_string tests/test_string.cpp)
+target_link_libraries(test_string PRIVATE stl)
+add_test(NAME string COMMAND test_string)
+
 
 # 示例程序（库的"消费者"）
 add_executable(hello examples/hello.cpp)
