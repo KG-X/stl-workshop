@@ -20,7 +20,10 @@
       "MIMode": "gdb",
       "miDebuggerPath": "/usr/bin/gdb",
       "setupCommands": [
-        { "text": "-enable-pretty-printing", "ignoreFailures": true }
+        {
+          "text": "-enable-pretty-printing",
+          "ignoreFailures": true
+        }
       ]
     }
   ]

@@ -1,5 +1,4 @@
-#ifndef STL_VERSION_HPP_
-#define STL_VERSION_HPP_
+#pragma once
 
 namespace stl {
 
@@ -9,5 +8,3 @@ inline constexpr int version_minor = 1;
 inline constexpr int version_patch = 0;
 
 }  // namespace stl
-
-#endif
