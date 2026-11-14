@@ -43,6 +43,8 @@
 | D9 | 仓库分层 | 仓库根 = 课程容器（git 治理 + docs）；`stl/` = 完整独立 CMake 工程（库与 tests/examples 同住） | 兑现"独立成活"承诺；贴近 fmt/spdlog 式库仓库形态 |
 | D10 | 代码风格 | clang-format：Google 基线 + 4 空格 + 100 列 + 指针贴类型 + Stroustrup 大括号（函数体换行、控制语句同行、else/catch 另起） | 学员拍板；风格交工具执行，人只审阅 |
 | D11 | 头文件后缀 | 全库统一 `.hpp`（不用 `.h`） | 明确"C++ 专用头"信号；避免 version.hpp / string.h 混用；与平台 C 头天然区分 |
+| D12 | 编码策略 | 内部统一 UTF-8；库/测试字符串字面量用 ASCII，中文只进注释；应用文案用 `u8` + 边界转换（控制台 `SetConsoleOutputCP`、Qt `/utf-8`、Win32 资源文件） | 规避 MSVC C4819 与控制台乱码；库不产出人类文案 |
+| D13 | 拷贝赋值策略 | 不用 copy-and-swap：容量足够则复用缓冲区，不足则"先分配后释放"，自赋值显式检查 | swap 会交换 capacity，违背"保留更大容量"策略；先分配后释放同样达成强异常保证 |
 
 ## 4. 目标目录结构（第 1 课落地）
 
@@ -79,7 +81,7 @@ E:\Code\STL\                  ← 仓库根 = 课程容器
 | # | 主题 | 核心概念 | 完成 |
 |---|---|---|---|
 | M1 | 数据成员与生命周期 | char* + size + capacity、类不变量、构造/析构、RAII | [x] 2026-10-29 |
-| M2 | 拷贝语义 | 深拷贝、自赋值、copy-and-swap；ASan 亲见浅拷贝 double-free | [ ] |
+| M2 | 拷贝语义 | 深拷贝、自赋值安全、强异常保证（容量策略感知的赋值；因容量策略弃用 copy-and-swap）；ASan 亲见浅拷贝 double-free | [x] 2026-11-14 |
 | M3 | 移动语义 | 移动构造/赋值、noexcept、被移后状态、std::move 真相 | [ ] |
 | M4 | 容量管理 | reserve、2 倍扩容、均摊 O(1)、shrink_to_fit | [ ] |
 | M5 | 访问与修改 | operator[] vs at()、push_back / append / += | [ ] |

@@ -45,6 +45,7 @@ ctest --preset linux-ninja
 - 换行 LF、编码 UTF-8（`.gitattributes` / `.editorconfig` 保障）。
 - 命名对齐 `std`：类型 `CamelCase`，函数/变量 `snake_case`，私有成员 `_` 后缀（如 `data_`、`size_`）。
 - 注释用中文，只写代码表达不了的约束（不变量、取舍原因），不复述代码。
+- 字符串字面量用 ASCII（中文只进注释）；确需非 ASCII 文案时用 `u8"..."` 并配合目标平台编码设置（控制台 `SetConsoleOutputCP`、Qt `/utf-8` + `QString::fromUtf8`、Win32 资源文件）。应用层中文属 UI/资源层职责，不进容器库。
 
 ## 5. 测试纪律
 
