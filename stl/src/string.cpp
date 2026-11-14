@@ -1,7 +1,6 @@
 #include <stl/string.hpp>
 
 #include <cstring>
-#include <stdexcept>
 
 namespace stl {
 
@@ -12,7 +11,7 @@ String::String(const char* s)
     std::size_t size = std::strlen(s);
     std::size_t capacity = size + 1;
 
-    // 分配内存
+    // 分配内存（可能抛 bad_alloc）
     data_ = new char[capacity];
 
     // 拷贝字符串（不含末尾'\0'）
@@ -29,6 +28,52 @@ String::String(const char* s)
 String::~String()
 {
     delete[] data_;
+}
+
+String::String(const String& other)
+{
+    std::size_t new_size = other.size_;
+    std::size_t new_capacity = other.capacity_;
+
+    data_ = new char[new_capacity];
+
+    std::memcpy(data_, other.data_, new_size + 1);
+
+    size_ = new_size;
+    capacity_ = new_capacity;
+}
+
+String& String::operator=(const String& other)
+{
+    if (this == &other)
+        return *this;
+
+    std::size_t new_size = other.size_;
+    std::size_t new_capacity = other.capacity_;
+
+    if (capacity_ < new_capacity) {               // 容量不足，需重新分配
+        char* tmp_data = new char[new_capacity];  // 可能抛 bad_alloc，此时保证不先修改 this->data_
+        delete[] data_;
+        data_ = tmp_data;
+    }
+    else {  // 容量足够，复用
+        new_capacity = capacity_;
+    }
+
+    std::memcpy(data_, other.data_, new_size + 1);
+
+    size_ = new_size;
+    capacity_ = new_capacity;
+
+    return *this;
+}
+
+String& String::operator=(const char* s)
+{
+    String tmp{s};
+    *this = tmp;  // 调用拷贝赋值（M3 移动语义落地时再评估能否优化）
+
+    return *this;
 }
 
 std::size_t String::size() const noexcept
@@ -49,6 +94,24 @@ std::size_t String::capacity() const noexcept
 const char* String::c_str() const noexcept
 {
     return data_;
+}
+
+void String::swap(String& other) noexcept
+{
+    if (this == &other)
+        return;
+
+    char* tmp_data = this->data_;
+    std::size_t tmp_size = this->size_;
+    std::size_t tmp_capacity = this->capacity_;
+
+    this->data_ = other.data_;
+    this->size_ = other.size_;
+    this->capacity_ = other.capacity_;
+
+    other.data_ = tmp_data;
+    other.size_ = tmp_size;
+    other.capacity_ = tmp_capacity;
 }
 
 }  // namespace stl

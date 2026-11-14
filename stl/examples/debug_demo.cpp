@@ -30,7 +30,7 @@ int copy_into(char* dst, int capacity, const char* src)
 int main()
 {
     Board board{};
-    std::strcpy(board.guard, "GUARD");
+    std::memcpy(board.guard, "GUARD", sizeof("GUARD"));  // 长度显式，含 '\0'
 
     const char* msg = "ABCDEFGHIJ";  // 10 字符 > 容量 8 → 走截断分支
     int written = copy_into(board.buf, 8, msg);

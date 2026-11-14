@@ -4,7 +4,7 @@
 
 namespace stl {
 
-// 手写 STL 风格字符串（M1：数据成员与生命周期）
+// 手写 STL 风格字符串（M2 深拷贝与容量策略感知的拷贝赋值）
 //
 // 类不变量（任何时刻都成立，违反其一即为 bug）：
 //   1. data_ != nullptr，且至少可容纳 1 个字节
@@ -15,14 +15,15 @@ class String {
 public:
     // 构造
     String();
-    explicit String(const char* s);  // 规定：s != nullptr
+    String(const char* s);  // 规定：s != nullptr
 
     // 析构
     ~String();
 
     // 拷贝
-    String(const String&) = delete;
-    String& operator=(const String&) = delete;
+    String(const String& other);
+    String& operator=(const String& other);
+    String& operator=(const char* s);
 
     // 移动
     String(String&&) = delete;
@@ -34,6 +35,8 @@ public:
     std::size_t capacity() const noexcept;
 
     const char* c_str() const noexcept;
+
+    void swap(String& other) noexcept;
 
 private:
     char* data_;            // 堆上数据（至少 1 byte）
