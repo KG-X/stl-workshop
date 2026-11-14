@@ -21,6 +21,18 @@ else()
     add_compile_options(-Wall -Wextra -Wpedantic)
 endif()
 
+# 内存检测
+option(STL_ENABLE_ASAN "启用 AddressSanitizer（内存错误检测）" OFF)
+if(STL_ENABLE_ASAN)
+    if(MSVC)
+        add_compile_options(/fsanitize=address)
+        add_link_options(/INCREMENTAL:NO) # ASan 元数据与增量链接不兼容，显式关闭以消除 LNK4300
+    else()
+        add_compile_options(-fsanitize=address -fno-omit-frame-pointer)
+        add_link_options(-fsanitize=address)
+    endif()
+endif()
+
 # 启用测试
 enable_testing()
 
@@ -46,3 +58,7 @@ add_test(NAME version COMMAND test_version)
 
 # 第 2 课调试训练靶场（故意埋了 bug 的练习程序）
 add_executable(debug_demo examples/debug_demo.cpp)
+
+
+# M2 前置演示：浅拷贝 double-free（配合 *-asan preset 使用）
+add_executable(copy_disaster examples/copy_disaster.cpp)

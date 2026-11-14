@@ -1,6 +1,10 @@
 {
   "version": 3,
-  "cmakeMinimumRequired": { "major": 3, "minor": 21, "patch": 0 },
+  "cmakeMinimumRequired": {
+    "major": 3,
+    "minor": 21,
+    "patch": 0
+  },
   "configurePresets": [
     {
       "name": "win-msvc",
@@ -8,15 +12,48 @@
       "generator": "Visual Studio 16 2019",
       "architecture": "x64",
       "binaryDir": "${sourceDir}/build/${presetName}",
-      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Windows" }
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Windows"
+      }
+    },
+    {
+      "name": "win-msvc-asan",
+      "displayName": "Windows / MSVC 2019 + ASan（专用内存检测）",
+      "inherits": "win-msvc",
+      "cacheVariables": {
+        "STL_ENABLE_ASAN": "ON"
+      }
+    },
+    {
+      "name": "linux-base",
+      "displayName": "WSL / g++ 公共基座（不可直接选用）",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      }
     },
     {
       "name": "linux-ninja",
       "displayName": "WSL / g++（Ninja，单配置）",
-      "generator": "Ninja",
-      "binaryDir": "${sourceDir}/build/${presetName}",
-      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" },
-      "condition": { "type": "equals", "lhs": "${hostSystemName}", "rhs": "Linux" }
+      "inherits": "linux-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug"
+      }
+    },
+    {
+      "name": "linux-asan",
+      "displayName": "WSL / g++ + ASan（专用内存检测）",
+      "inherits": "linux-base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "STL_ENABLE_ASAN": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -26,8 +63,17 @@
       "configuration": "Debug"
     },
     {
+      "name": "win-msvc-asan",
+      "configurePreset": "win-msvc-asan",
+      "configuration": "Debug"
+    },
+    {
       "name": "linux-ninja",
       "configurePreset": "linux-ninja"
+    },
+    {
+      "name": "linux-asan",
+      "configurePreset": "linux-asan"
     }
   ],
   "testPresets": [
@@ -35,12 +81,31 @@
       "name": "win-msvc-debug",
       "configurePreset": "win-msvc",
       "configuration": "Debug",
-      "output": { "outputOnFailure": true }
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "win-msvc-asan",
+      "configurePreset": "win-msvc-asan",
+      "configuration": "Debug",
+      "output": {
+        "outputOnFailure": true
+      }
     },
     {
       "name": "linux-ninja",
       "configurePreset": "linux-ninja",
-      "output": { "outputOnFailure": true }
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "linux-asan",
+      "configurePreset": "linux-asan",
+      "output": {
+        "outputOnFailure": true
+      }
     }
   ]
 }
