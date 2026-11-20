@@ -33,10 +33,21 @@ ctest --preset win-msvc-debug
 cmake --preset linux-ninja
 cmake --build --preset linux-ninja
 ctest --preset linux-ninja
+
+# ASan（内存错误检测；配置与普通构建互相独立）
+cmake --preset win-msvc-asan
+cmake --build --preset win-msvc-asan
+ctest --preset win-msvc-asan
+
+cmake --preset linux-asan
+cmake --build --preset linux-asan
+ctest --preset linux-asan
 ```
 
 - 调试：VSCode 双端配置见 `.vscode/launch.json`（Windows: cppvsdbg；WSL: cppdbg + gdb）。
-- 验收标准：**双端构建通过 + `ctest` 100%**。任何改动在宣告完成前必须过此门。
+- **Windows ASan 注意**：ASan 运行时 DLL 不在默认 PATH，`win-msvc-asan` 的构建与 `ctest` 必须在
+  「VS 开发者命令提示符」中运行，否则进程以 0xc0000135（找不到 DLL）失败。
+- 验收标准：**双端构建通过 + `ctest` 100%**；涉及内存管理的改动（拷贝/移动语义等）另需 ASan preset 全绿。
 
 ## 4. 代码规范
 
