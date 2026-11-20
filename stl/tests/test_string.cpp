@@ -1,6 +1,8 @@
-// tests/test_string.cpp —— M1-M2：构造/析构、深拷贝与容量策略感知的赋值
+// tests/test_string.cpp —— M1-M3：构造/析构、深拷贝与容量策略感知的赋值、移动语义
 #include <cstring>
 #include <type_traits>
+#include <utility>
+#include <vector>
 
 #include <stl/string.hpp>
 
@@ -204,7 +206,7 @@ static void test_copy_assignment(const char* raw, const char* raw_initial = "")
     CHECK(std::strcmp(s2.c_str(), raw) == 0);
 }
 
-static void test_self_assignment(const char* raw)
+static void test_self_copy_assignment(const char* raw)
 {
     stl::String s(raw);
     CHECK(std::strcmp(s.c_str(), raw) == 0);  // 确保内容已更新为 raw
@@ -220,7 +222,7 @@ static void test_self_assignment(const char* raw)
     CHECK(std::strcmp(s.c_str(), raw) == 0);  // 内容不变
 }
 
-static void test_chained_assignment(const char* raw)
+static void test_chained_copy_assignment(const char* raw)
 {
     stl::String s0(raw);
     CHECK(std::strcmp(s0.c_str(), raw) == 0);  // 确保内容已更新为 raw
@@ -233,23 +235,23 @@ static void test_chained_assignment(const char* raw)
     CHECK_EQ(s1.size(), s0.size());
     CHECK_EQ(s2.size(), s0.size());
     CHECK(std::strcmp(s1.c_str(), raw) == 0);
-    CHECK(std::strcmp(s0.c_str(), raw) == 0);
+    CHECK(std::strcmp(s2.c_str(), raw) == 0);
 }
 
-static void test_empty_copy_and_assignment()
+static void test_empty_copy_construction_and_assignment()
 {
     stl::String s0("");
     CHECK_EQ(s0.size(), 0);
     CHECK(s0.empty());
     CHECK(s0.c_str()[0] == '\0');
 
-    // 空串拷贝
+    // 空串拷贝构造
     stl::String s1(s0);
     CHECK_EQ(s1.size(), 0);
     CHECK(s1.empty());
     CHECK(s1.c_str()[0] == '\0');
 
-    // 空串赋值（用 stl::String）
+    // 空串拷贝赋值（用 stl::String）
     stl::String s2;
     s2 = s0;
     CHECK_EQ(s2.size(), 0);
@@ -293,6 +295,183 @@ static void test_swap()
     CHECK(std::strcmp(s.c_str(), "abcdefg") == 0);
 }
 
+// 注：移动用例中的 c_str() 指针断言是白盒验证——证明“缓冲区易主、零拷贝”。
+// M8 引入 SSO 后，短串移动不再有堆指针易主（dst.c_str() == ptr 仅在源串使用堆缓冲时成立）；
+// 届时按“源是否走堆”分支改写或删除指针断言，size()/empty()/内容等契约断言保持不变。
+static_assert(std::is_nothrow_move_constructible_v<stl::String>);
+static void test_move_constructor(const char* raw)
+{
+    stl::String src(raw);
+    auto size = src.size();
+    auto capacity = src.capacity();
+    auto ptr = src.c_str();
+
+    // 移动构造
+    stl::String dst(std::move(src));
+
+    // 检查移动后的目标
+    CHECK_EQ(dst.c_str(), ptr);  // 白盒：dst 直接接管源的堆缓冲
+    CHECK_EQ(dst.capacity(), capacity);
+    CHECK_EQ(dst.size(), size);
+    CHECK(dst.size() < dst.capacity());
+    CHECK(std::strcmp(dst.c_str(), raw) == 0);
+
+    // 检查移动后的源：空串且不再指向原缓冲区
+    CHECK(src.c_str() != nullptr);
+    CHECK(src.c_str() != ptr);
+    CHECK(src.empty());
+    CHECK(src.size() == 0);
+    CHECK(src.size() < src.capacity());
+    CHECK(src.c_str()[0] == '\0');
+
+    // 检查移动后的源可复用
+    src = kShortRawStr;
+    CHECK(src.size() == kShortRawStrLength);
+    CHECK(src.size() < src.capacity());
+    CHECK(std::strcmp(src.c_str(), kShortRawStr) == 0);
+    src = kLongRawStr;
+    CHECK(src.size() == kLongRawStrLength);
+    CHECK(src.size() < src.capacity());
+    CHECK(std::strcmp(src.c_str(), kLongRawStr) == 0);
+}
+
+static_assert(std::is_nothrow_move_assignable_v<stl::String>);
+static void test_move_assignment(const char* raw, const char* raw_initial = "")
+{
+    stl::String src(raw);
+    auto size = src.size();
+    auto capacity = src.capacity();
+    auto ptr = src.c_str();
+
+    // 移动赋值
+    stl::String dst(raw_initial);
+    dst = std::move(src);
+
+    // 检查移动后的目标
+    CHECK_EQ(dst.c_str(), ptr);  // 白盒：dst 直接接管源的堆缓冲
+    CHECK_EQ(dst.capacity(), capacity);
+    CHECK_EQ(dst.size(), size);
+    CHECK(dst.size() < dst.capacity());
+    CHECK(std::strcmp(dst.c_str(), raw) == 0);
+
+    // 检查移动后的源：空串且不再指向原缓冲区
+    CHECK(src.c_str() != nullptr);
+    CHECK(src.c_str() != ptr);
+    CHECK(src.empty());
+    CHECK(src.size() == 0);
+    CHECK(src.size() < src.capacity());
+    CHECK(src.c_str()[0] == '\0');
+
+    // 检查移动后的源可复用
+    src = kShortRawStr;
+    CHECK(src.size() == kShortRawStrLength);
+    CHECK(src.size() < src.capacity());
+    CHECK(std::strcmp(src.c_str(), kShortRawStr) == 0);
+    src = kLongRawStr;
+    CHECK(src.size() == kLongRawStrLength);
+    CHECK(src.size() < src.capacity());
+    CHECK(std::strcmp(src.c_str(), kLongRawStr) == 0);
+}
+
+static void test_self_move_assignment(const char* raw)
+{
+    stl::String s(raw);
+    CHECK(std::strcmp(s.c_str(), raw) == 0);  // 确保内容已更新为 raw
+
+    auto size = s.size();
+    auto capacity = s.capacity();
+    auto ptr = s.c_str();
+
+    s = std::move(s);
+
+    CHECK_EQ(s.size(), size);
+    CHECK_EQ(s.capacity(), capacity);
+    CHECK_EQ(s.c_str(), ptr);
+    CHECK(std::strcmp(s.c_str(), raw) == 0);
+
+    auto f = [](stl::String& a, stl::String& b) { b = std::move(a); };
+    f(s, s);
+
+    CHECK_EQ(s.size(), size);
+    CHECK_EQ(s.capacity(), capacity);
+    CHECK_EQ(s.c_str(), ptr);
+    CHECK(std::strcmp(s.c_str(), raw) == 0);
+}
+
+static void test_chained_move_assignment(const char* raw)
+{
+    stl::String s0(raw);
+    CHECK(std::strcmp(s0.c_str(), raw) == 0);  // 确保内容已更新为 raw
+
+    auto size = s0.size();
+
+    stl::String s1("test");
+    CHECK_EQ(s1.size(), 4U);
+
+    stl::String s2;
+    CHECK_EQ(s2.size(), 0);
+
+    s2 = std::move(s1 = std::move(s0));
+    CHECK_EQ(s2.size(), size);
+    CHECK(std::strcmp(s2.c_str(), raw) == 0);
+    CHECK(s0.empty());
+    CHECK_EQ(s0.size(), 0);
+    CHECK(s0.c_str()[0] == '\0');
+    CHECK(s1.empty());
+    CHECK_EQ(s1.size(), 0);
+    CHECK(s1.c_str()[0] == '\0');
+}
+
+static void test_vector_string()
+{
+    std::vector<stl::String> v;
+    stl::String s1(kShortRawStr);
+    stl::String s2(kLongRawStr);
+
+    v.reserve(1);
+
+    v.push_back(kShortRawStr);
+    v.push_back(kLongRawStr);
+    v.push_back("abcdefghijklmnopqrstuvwxyz");
+    v.push_back("12345678987654321");
+    v.push_back(std::move(s1));
+    v.push_back(std::move(s2));
+
+    CHECK_EQ(v.size(), 6U);
+
+    CHECK(std::strcmp(v[0].c_str(), kShortRawStr) == 0);
+    CHECK(std::strcmp(v[1].c_str(), kLongRawStr) == 0);
+    CHECK(std::strcmp(v[2].c_str(), "abcdefghijklmnopqrstuvwxyz") == 0);
+    CHECK(std::strcmp(v[3].c_str(), "12345678987654321") == 0);
+    CHECK(std::strcmp(v[4].c_str(), kShortRawStr) == 0);
+    CHECK(std::strcmp(v[5].c_str(), kLongRawStr) == 0);
+
+    CHECK(s1.empty());
+    CHECK(s2.empty());
+    CHECK(s1.c_str()[0] == '\0');
+    CHECK(s2.c_str()[0] == '\0');
+}
+
+static void test_std_swap()
+{
+    stl::String s1(kShortRawStr);
+    auto size1 = s1.size();
+    auto capacity1 = s1.capacity();
+
+    stl::String s2(kLongRawStr);
+    auto size2 = s2.size();
+    auto capacity2 = s2.capacity();
+
+    std::swap(s1, s2);
+
+    CHECK_EQ(s1.size(), size2);
+    CHECK_EQ(s2.size(), size1);
+    CHECK_EQ(s1.capacity(), capacity2);
+    CHECK_EQ(s2.capacity(), capacity1);
+    CHECK(std::strcmp(s1.c_str(), kLongRawStr) == 0);
+    CHECK(std::strcmp(s2.c_str(), kShortRawStr) == 0);
+}
+
 int main()
 {
     // 测试示例
@@ -318,16 +497,38 @@ int main()
     test_copy_assignment(kLongRawStr, kShortRawStr);  // 短→长
     test_copy_assignment(kShortRawStr, kLongRawStr);  // 长→短
 
-    test_self_assignment(kShortRawStr);
-    test_self_assignment(kLongRawStr);
+    test_self_copy_assignment(kShortRawStr);
+    test_self_copy_assignment(kLongRawStr);
 
-    test_chained_assignment(kShortRawStr);
-    test_chained_assignment(kLongRawStr);
+    test_chained_copy_assignment(kShortRawStr);
+    test_chained_copy_assignment(kLongRawStr);
 
-    test_empty_copy_and_assignment();
+    test_empty_copy_construction_and_assignment();
 
     // 测试交换
     test_swap();
+
+    // 测试移动
+    test_move_constructor(kShortRawStr);
+    test_move_constructor(kLongRawStr);
+    test_move_constructor("");
+
+    test_move_assignment(kLongRawStr, kShortRawStr);  // 短→长
+    test_move_assignment(kShortRawStr, kLongRawStr);  // 长→短
+    test_move_assignment(kShortRawStr, "");           // 空→非空（短）
+    test_move_assignment(kLongRawStr, "");            // 空→非空（长）
+    test_move_assignment("", kShortRawStr);           // 非空（短）→空
+    test_move_assignment("", kLongRawStr);            // 非空（长）→空
+
+    test_self_move_assignment(kShortRawStr);
+    test_self_move_assignment(kLongRawStr);
+
+    test_chained_move_assignment(kShortRawStr);
+    test_chained_move_assignment(kLongRawStr);
+
+    test_vector_string();
+
+    test_std_swap();
 
     return mini_test::failure_count();  // 0 = 全绿；CTest 以此判红绿
 }
