@@ -4,15 +4,15 @@
 
 namespace stl {
 
-String::String() : data_(new char[1]{'\0'}), size_(0), capacity_(1) {}
+String::String() : data_(new char[1]{'\0'}), size_(0), capacity_(0) {}
 
 String::String(const char* s)
 {
     std::size_t size = std::strlen(s);
-    std::size_t capacity = size + 1;
+    std::size_t capacity = size;  // 可容纳字符数（不含 '\0'）
 
-    // 分配内存（可能抛 bad_alloc）
-    data_ = new char[capacity];
+    // 分配内存（可能抛 bad_alloc）：缓冲字节数 = capacity + 1
+    data_ = new char[capacity + 1];
 
     // 拷贝字符串（不含末尾'\0'）
     std::memcpy(data_, s, size);
@@ -35,7 +35,7 @@ String::String(const String& other)
     std::size_t new_size = other.size_;
     std::size_t new_capacity = other.capacity_;
 
-    data_ = new char[new_capacity];
+    data_ = new char[new_capacity + 1];  // 缓冲字节数 = 可容纳字符数 + 1
 
     std::memcpy(data_, other.data_, new_size + 1);
 
@@ -51,8 +51,8 @@ String& String::operator=(const String& other)
     std::size_t new_size = other.size_;
     std::size_t new_capacity = other.capacity_;
 
-    if (capacity_ < new_capacity) {               // 容量不足，需重新分配
-        char* tmp_data = new char[new_capacity];  // 可能抛 bad_alloc，此时保证不先修改 this->data_
+    if (capacity_ < new_capacity) {                   // 容量不足，需重新分配
+        char* tmp_data = new char[new_capacity + 1];  // 可能抛 bad_alloc，此时保证不先修改 this->data_
         delete[] data_;
         data_ = tmp_data;
     }

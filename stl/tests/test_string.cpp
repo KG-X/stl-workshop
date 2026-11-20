@@ -42,13 +42,6 @@ static void test_from_c_string_copies_content()
     CHECK(std::strcmp(t.c_str(), "abc") == 0);
 }
 
-// 用例 1：默认构造后 capacity() >= 1
-static void test_default_constructed_capacity_bigger_than_zero()
-{
-    stl::String s;
-    CHECK(s.capacity() >= 1);
-}
-
 // 用例 2：默认构造后 c_str()[0] == '\0'
 static void test_default_constructed_capacity_zero_byte_is_zero()
 {
@@ -64,14 +57,14 @@ static void test_constructed_from_c_string_size_is_correct()
     CHECK_EQ(s.size(), kShortRawStrLength);
 }
 
-// 用例 4：两种构造方式下 size() < capacity() 均成立
-static void test_size_is_always_smaller_than_capacity()
+// 用例 4：两种构造方式下 size() <= capacity() 均成立（size == capacity 是合法的“满”状态）
+static void test_size_is_never_greater_than_capacity()
 {
     stl::String s1;
-    CHECK(s1.size() < s1.capacity());
+    CHECK(s1.size() <= s1.capacity());
 
     stl::String s2(kShortRawStr);
-    CHECK(s2.size() < s2.capacity());
+    CHECK(s2.size() <= s2.capacity());
 }
 
 // 用例 5：String("") 与默认构造行为一致（空 C 字符串也是合法输入）
@@ -99,7 +92,7 @@ static void test_constructed_from_100_bytes_c_string()
     stl::String s(kLongRawStr);
 
     CHECK_EQ(s.size(), kLongRawStrLength);
-    CHECK(s.capacity() > s.size());
+    CHECK(s.size() <= s.capacity());
     CHECK(!s.empty());
 
     CHECK(s.c_str() != nullptr);
@@ -114,7 +107,7 @@ static void test_constructed_from_any_c_string(const char* raw)
     stl::String s1(raw);
 
     CHECK_EQ(s1.size(), std::strlen(raw));
-    CHECK(s1.capacity() > s1.size());
+    CHECK(s1.size() <= s1.capacity());
 
     if (raw[0] != '\0')
         CHECK(!s1.empty());
@@ -130,7 +123,7 @@ static void test_constructed_from_any_c_string(const char* raw)
     stl::String s2 = raw;
 
     CHECK_EQ(s2.size(), std::strlen(raw));
-    CHECK(s2.capacity() > s2.size());
+    CHECK(s2.size() <= s2.capacity());
 
     if (raw[0] != '\0')
         CHECK(!s2.empty());
@@ -152,7 +145,7 @@ static void test_copy_constructor(const char* raw)
 
     CHECK(s1.c_str() != s0.c_str());  // 检查深拷贝
     CHECK_EQ(s1.size(), s0.size());
-    CHECK(s1.capacity() > s1.size());
+    CHECK(s1.size() <= s1.capacity());
     CHECK(std::strcmp(s1.c_str(), raw) == 0);
 
     // 进一步验证深拷贝：s0 析构后 s1内容正常
@@ -174,7 +167,7 @@ static void test_copy_assignment(const char* raw, const char* raw_initial = "")
     s1 = s0;
     CHECK(s1.c_str() != s0.c_str());  // 检查深拷贝
     CHECK_EQ(s1.size(), s0.size());
-    CHECK(s1.capacity() > s1.size());
+    CHECK(s1.size() <= s1.capacity());
     CHECK(std::strcmp(s1.c_str(), raw) == 0);
 
     // 检查容量策略
@@ -190,7 +183,7 @@ static void test_copy_assignment(const char* raw, const char* raw_initial = "")
     s2 = raw;
     CHECK(s2.c_str() != raw);  // 检查深拷贝
     CHECK_EQ(s2.size(), s0.size());
-    CHECK(s2.capacity() > s2.size());
+    CHECK(s2.size() <= s2.capacity());
     CHECK(std::strcmp(s2.c_str(), raw) == 0);
 
     // 检查容量策略
@@ -313,7 +306,7 @@ static void test_move_constructor(const char* raw)
     CHECK_EQ(dst.c_str(), ptr);  // 白盒：dst 直接接管源的堆缓冲
     CHECK_EQ(dst.capacity(), capacity);
     CHECK_EQ(dst.size(), size);
-    CHECK(dst.size() < dst.capacity());
+    CHECK(dst.size() <= dst.capacity());
     CHECK(std::strcmp(dst.c_str(), raw) == 0);
 
     // 检查移动后的源：空串且不再指向原缓冲区
@@ -321,17 +314,17 @@ static void test_move_constructor(const char* raw)
     CHECK(src.c_str() != ptr);
     CHECK(src.empty());
     CHECK(src.size() == 0);
-    CHECK(src.size() < src.capacity());
+    CHECK(src.size() <= src.capacity());
     CHECK(src.c_str()[0] == '\0');
 
     // 检查移动后的源可复用
     src = kShortRawStr;
     CHECK(src.size() == kShortRawStrLength);
-    CHECK(src.size() < src.capacity());
+    CHECK(src.size() <= src.capacity());
     CHECK(std::strcmp(src.c_str(), kShortRawStr) == 0);
     src = kLongRawStr;
     CHECK(src.size() == kLongRawStrLength);
-    CHECK(src.size() < src.capacity());
+    CHECK(src.size() <= src.capacity());
     CHECK(std::strcmp(src.c_str(), kLongRawStr) == 0);
 }
 
@@ -351,7 +344,7 @@ static void test_move_assignment(const char* raw, const char* raw_initial = "")
     CHECK_EQ(dst.c_str(), ptr);  // 白盒：dst 直接接管源的堆缓冲
     CHECK_EQ(dst.capacity(), capacity);
     CHECK_EQ(dst.size(), size);
-    CHECK(dst.size() < dst.capacity());
+    CHECK(dst.size() <= dst.capacity());
     CHECK(std::strcmp(dst.c_str(), raw) == 0);
 
     // 检查移动后的源：空串且不再指向原缓冲区
@@ -359,17 +352,17 @@ static void test_move_assignment(const char* raw, const char* raw_initial = "")
     CHECK(src.c_str() != ptr);
     CHECK(src.empty());
     CHECK(src.size() == 0);
-    CHECK(src.size() < src.capacity());
+    CHECK(src.size() <= src.capacity());
     CHECK(src.c_str()[0] == '\0');
 
     // 检查移动后的源可复用
     src = kShortRawStr;
     CHECK(src.size() == kShortRawStrLength);
-    CHECK(src.size() < src.capacity());
+    CHECK(src.size() <= src.capacity());
     CHECK(std::strcmp(src.c_str(), kShortRawStr) == 0);
     src = kLongRawStr;
     CHECK(src.size() == kLongRawStrLength);
-    CHECK(src.size() < src.capacity());
+    CHECK(src.size() <= src.capacity());
     CHECK(std::strcmp(src.c_str(), kLongRawStr) == 0);
 }
 
@@ -479,10 +472,9 @@ int main()
     test_from_c_string_copies_content();
 
     // 测试构造
-    test_default_constructed_capacity_bigger_than_zero();
     test_default_constructed_capacity_zero_byte_is_zero();
     test_constructed_from_c_string_size_is_correct();
-    test_size_is_always_smaller_than_capacity();
+    test_size_is_never_greater_than_capacity();
     test_the_behavior_of_default_constructed_and_constructed_from_null_c_string_is_same();
     test_constructed_from_100_bytes_c_string();
 
