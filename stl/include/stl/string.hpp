@@ -4,7 +4,7 @@
 
 namespace stl {
 
-// 手写 STL 风格字符串（M2 深拷贝与容量策略感知的拷贝赋值）
+// 手写 STL 风格字符串（M3 移动语义）
 //
 // 类不变量（任何时刻都成立，违反其一即为 bug）：
 //   1. data_ != nullptr，且至少可容纳 1 个字节
@@ -26,8 +26,11 @@ public:
     String& operator=(const char* s);
 
     // 移动
-    String(String&&) = delete;
-    String& operator=(String&&) = delete;
+    // 契约：移动后源对象变为空串
+    // 空串：size()==0，capacity() 不保证，c_str() 可安全当 C 字符串，整个对象可复用
+    // 自移动赋值为 no-op
+    String(String&&) noexcept;  // 当前设计：含一次 1 字节分配，若 OOM 则 terminate
+    String& operator=(String&&) noexcept;
 
     // 容量管理
     std::size_t size() const noexcept;

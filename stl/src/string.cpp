@@ -71,7 +71,25 @@ String& String::operator=(const String& other)
 String& String::operator=(const char* s)
 {
     String tmp{s};
-    *this = tmp;  // 调用拷贝赋值（M3 移动语义落地时再评估能否优化）
+    *this = tmp;  // 调用拷贝赋值，按照容量感知策略进行内存分配
+
+    return *this;
+}
+
+String::String(String&& other) noexcept : String()
+{
+    this->swap(other);
+}
+
+String& String::operator=(String&& other) noexcept
+{
+    if (this == &other)
+        return *this;
+
+    this->swap(other);
+
+    other.size_ = 0;
+    other.data_[0] = '\0';
 
     return *this;
 }
@@ -98,8 +116,7 @@ const char* String::c_str() const noexcept
 
 void String::swap(String& other) noexcept
 {
-    if (this == &other)
-        return;
+    // 注：自交换天然安全，无需守卫
 
     char* tmp_data = this->data_;
     std::size_t tmp_size = this->size_;
