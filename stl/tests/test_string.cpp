@@ -1,5 +1,7 @@
-// tests/test_string.cpp —— M1-M3：构造/析构、深拷贝与容量策略感知的赋值、移动语义
+// tests/test_string.cpp —— M1-M4：构造/析构、深拷贝与容量策略感知的赋值、移动语义、容量管理
 #include <cstring>
+#include <limits>
+#include <stdexcept>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -465,6 +467,139 @@ static void test_std_swap()
     CHECK(std::strcmp(s2.c_str(), kShortRawStr) == 0);
 }
 
+static void test_expansion()
+{
+    constexpr int n = 10000;
+    char raw1[n + 1];
+    std::memset(raw1, 'x', n);
+    raw1[n] = '\0';
+    char raw2[4 * n + 1];
+    std::memset(raw2, 'y', 4 * n);
+    raw2[4 * n] = '\0';
+
+    stl::String s1;
+    std::size_t reallocs_n = 0;
+    std::size_t last_cap_n = s1.capacity();
+    for (int i = 0; i < n; ++i) {
+        s1.push_back('x');
+        if (s1.capacity() != last_cap_n) {
+            ++reallocs_n;
+            last_cap_n = s1.capacity();
+        }
+    }
+
+    CHECK_EQ(s1.size(), n);
+    CHECK(std::strcmp(s1.c_str(), raw1) == 0);
+
+    stl::String s2;
+    std::size_t reallocs_4n = 0;
+    std::size_t last_cap_4n = s2.capacity();
+    for (int i = 0; i < 4 * n; ++i) {
+        s2.push_back('y');
+        if (s2.capacity() != last_cap_4n) {
+            ++reallocs_4n;
+            last_cap_4n = s2.capacity();
+        }
+    }
+
+    CHECK_EQ(s2.size(), 4 * n);
+    CHECK(std::strcmp(s2.c_str(), raw2) == 0);
+
+    // 检查倍增扩容策略 （扩容因子 <= 2 下适用）
+    CHECK(reallocs_4n - reallocs_n <= 4);
+}
+
+static void test_reserve(const char* initial_raw)
+{
+    stl::String s(initial_raw);
+    auto old_capacity = s.capacity();
+    auto old_size = s.size();
+
+    s.reserve(old_size + 95);  // + 95，保证若今后做了 SSO 则必跳出 SSO 栈内存，触发 capacity 改变
+
+    CHECK(s.capacity() > old_capacity);
+
+    auto capacity = s.capacity();
+    auto ptr = s.c_str();
+
+    // 连续追加 95 个字符（从 ' ' 到 '~'），预期 s.capacity()，s.c_str() 不变
+    char test_chars[96] =
+        " !\"#$%&'()*+,-./"
+        "0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~";
+    for (int i = 0; i < 95; ++i) {
+        s.push_back(test_chars[i]);
+        CHECK_EQ(s.capacity(), capacity);
+        CHECK_EQ(s.c_str(), ptr);
+    }
+
+    // 再追加一个，预期 s.capacity()，s.c_str() 都发生改变
+    s.push_back('1');
+    CHECK(s.capacity() > capacity);
+    CHECK(s.c_str() != ptr);  // ptr 已悬垂
+
+    // 检查内容
+    char* target_raw = new char[old_size + 95 + 1 + 1];
+    std::memcpy(target_raw, initial_raw, old_size);
+    std::memcpy(target_raw + old_size, test_chars, 95);
+    std::memcpy(target_raw + old_size + 95, "1", 1 + 1);
+    CHECK(std::strcmp(s.c_str(), target_raw) == 0);
+
+    // no-op 测试
+    capacity = s.capacity();
+    ptr = s.c_str();
+    s.reserve(old_capacity);
+    CHECK_EQ(s.capacity(), capacity);
+    CHECK_EQ(s.c_str(), ptr);
+    if (old_capacity > 0) {
+        s.reserve(old_capacity - 1);
+        CHECK_EQ(s.capacity(), capacity);
+        CHECK_EQ(s.c_str(), ptr);
+    }
+
+    delete[] target_raw;
+}
+
+static void test_reserve_overflow()
+{
+    stl::String s("abc");
+
+    bool threw = false;
+    try {
+        s.reserve(std::numeric_limits<std::size_t>::max());
+    }
+    catch (const std::length_error&) {
+        threw = true;
+    }
+
+    CHECK(threw);
+    CHECK_EQ(s.size(), 3U);
+    CHECK(std::strcmp(s.c_str(), "abc") == 0);
+    CHECK_EQ(s.capacity(), 3U);  // 失败后对象不变（强异常保证）
+}
+
+static void test_shrink_to_fit(const char* raw)
+{
+    stl::String s(raw);
+    auto size = s.size();
+
+    s.reserve(s.capacity() + 100);
+    CHECK(s.size() == size);
+    CHECK(s.size() < s.capacity());
+    CHECK(std::strcmp(s.c_str(), raw) == 0);
+
+    // 压缩
+    s.shrink_to_fit();
+    CHECK(s.size() == size);
+    CHECK(s.size() == s.capacity());
+    CHECK(std::strcmp(s.c_str(), raw) == 0);
+
+    // no-op
+    s.shrink_to_fit();
+    CHECK(s.size() == size);
+    CHECK(s.size() == s.capacity());
+    CHECK(std::strcmp(s.c_str(), raw) == 0);
+}
+
 int main()
 {
     // 测试示例
@@ -521,6 +656,19 @@ int main()
     test_vector_string();
 
     test_std_swap();
+
+    // 测试容量管理
+    test_expansion();
+
+    test_reserve(kShortRawStr);
+    test_reserve(kLongRawStr);
+    test_reserve("");
+
+    test_reserve_overflow();
+
+    test_shrink_to_fit(kShortRawStr);
+    test_shrink_to_fit(kLongRawStr);
+    test_shrink_to_fit("");
 
     return mini_test::failure_count();  // 0 = 全绿；CTest 以此判红绿
 }
