@@ -1,8 +1,14 @@
 #include <stl/string.hpp>
 
+#include <algorithm>
 #include <cstring>
+#include <limits>
+#include <stdexcept>
 
 namespace stl {
+
+// 缓冲区字节数 = capacity_ + 1 <= SIZE_MAX，则 capacity_ 最多到 SIZE_MAX - 1
+static constexpr std::size_t kMaxCapacity = std::numeric_limits<std::size_t>::max() - 1;
 
 String::String() : data_(new char[1]{'\0'}), size_(0), capacity_(0) {}
 
@@ -51,8 +57,9 @@ String& String::operator=(const String& other)
     std::size_t new_size = other.size_;
     std::size_t new_capacity = other.capacity_;
 
-    if (capacity_ < new_capacity) {                   // 容量不足，需重新分配
-        char* tmp_data = new char[new_capacity + 1];  // 可能抛 bad_alloc，此时保证不先修改 this->data_
+    if (capacity_ < new_capacity) {  // 容量不足，需重新分配
+        char* tmp_data =
+            new char[new_capacity + 1];  // 可能抛 bad_alloc，此时保证不先修改 this->data_
         delete[] data_;
         data_ = tmp_data;
     }
@@ -109,6 +116,18 @@ std::size_t String::capacity() const noexcept
     return capacity_;
 }
 
+void String::reserve(std::size_t n)
+{
+    if (n > capacity_)
+        reallocate(n);
+}
+
+void String::shrink_to_fit()
+{
+    if (capacity_ > size_)
+        reallocate(size_);
+}
+
 const char* String::c_str() const noexcept
 {
     return data_;
@@ -129,6 +148,42 @@ void String::swap(String& other) noexcept
     other.data_ = tmp_data;
     other.size_ = tmp_size;
     other.capacity_ = tmp_capacity;
+}
+
+void String::push_back(char ch)
+{
+    ensure_capacity(size_ + 1);
+
+    data_[size_] = ch;
+    ++size_;
+    data_[size_] = '\0';
+}
+
+void String::reallocate(std::size_t new_capacity)
+{
+    if (new_capacity > kMaxCapacity)
+        throw std::length_error("String capacity exceeds max size");
+
+    char* tmp_data = new char[new_capacity + 1];
+    std::memcpy(tmp_data, data_, size_ + 1);
+    delete[] data_;
+
+    data_ = tmp_data;
+    capacity_ = new_capacity;
+}
+
+void String::ensure_capacity(std::size_t target_size)
+{
+    if (target_size <= capacity_)
+        return;
+
+    std::size_t grown;
+    if (capacity_ <= kMaxCapacity - capacity_)  // 判断 capacity_ * 2 <= kMaxCapacity
+        grown = capacity_ * 2;
+    else
+        grown = kMaxCapacity;
+
+    reallocate(std::max(grown, target_size));
 }
 
 }  // namespace stl
