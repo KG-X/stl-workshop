@@ -1,0 +1,497 @@
+# STL 容器工程笔记（M1–M4）
+
+> **版本** v1.0 · 2026-11-24
+> **组织原则**：先规范（怎么做事）、再原则（为什么）、后实例（String 怎么做）、最后附录。
+> **Part A** 工程规范与协作；**Part B** 通用工程原则；**Part C** String 设计档案；
+> **Part D** 清单、事故索引与迁移对照。
+> **阅读路径**：配环境/提交看 A；写新代码前看 B + D1；改 String 看 C；踩坑查 D2。
+
+---
+
+## 0. 原则 → String 实例 → 迁移 速查矩阵
+
+| 通用原则            | 在 String 中的落点                           | 迁移到 Vector / 日常开发                               |
+| ------------------- | -------------------------------------------- | ------------------------------------------------------ |
+| 所有权唯一、RAII    | `data_` 独占缓冲，析构 `delete[]`            | Vector 缓冲 + 元素生命周期（placement new / 显式析构） |
+| Rule of Five / Zero | 析构 + 拷贝 + 移动全部手写                   | 元素类型同样适用；能用 RAII 成员就 Rule of Zero        |
+| 值语义与值类别      | 左值拷贝、右值移动；`std::move` 只是 cast    | 参数按值 + `std::move`、返回值省略                     |
+| 异常安全强保证      | 先分配后释放；失败不改对象                   | Vector 扩容失败回滚、元素构造失败清理                  |
+| 接口契约            | capacity 以字符计、被移后为空、自移动 no-op  | capacity 以元素计、被移后 valid、`noexcept` 传播       |
+| 整数与边界          | `kMaxCapacity`、先判断后计算、`length_error` | `max_size`、`difference_type`、size 算术               |
+| 复杂度与均摊        | 2× 几何增长，总拷贝 < 2N                     | Vector 增长因子、摊还 O(1)                             |
+| 测试策略            | 契约断言 vs 白盒断言；失败路径               | 元素生命周期、迭代器失效、ASan                         |
+| 工程规范            | presets、四套构建、提交类型、ADR             | 同左，直接复用                                         |
+
+---
+
+# Part A · 工程规范与协作
+
+## A1. 目录与构建入口
+
+- 仓库根 = 课程容器（git 治理 + docs）；`stl/` = 完整独立 CMake 工程；
+- `include/stl/` 公开头、`src/` 实现、`tests/` 测试、`examples/` 消费者、`docs/` 文档；
+- 所有命令在 `stl/` 下执行：
+
+```bash
+cmake --preset win-msvc
+cmake --build --preset win-msvc-debug
+ctest --preset win-msvc-debug
+
+cmake --preset linux-ninja
+cmake --build --preset linux-ninja
+ctest --preset linux-ninja
+```
+
+### A1.1 `CMakePresets.json`：一条指令构建的基础
+
+`stl/CMakePresets.json`（version 3，要求 CMake ≥ 3.21）把“怎么配置、怎么构建、怎么测试”从命令行参数搬进版本化 JSON。**命令里只出现 preset 名，不再出现生成器、架构、构建目录、Debug/Release 或编译开关**——这就是“一句指令构建”的来源。
+
+职责分工：
+
+| 文件                | 负责                                                                              |
+| ------------------- | --------------------------------------------------------------------------------- |
+| `CMakeLists.txt`    | 目标（库/测试/示例）、依赖、编译选项（`/W4`、ASan 的 `-fsanitize` 等）            |
+| `CMakePresets.json` | 生成器、架构、构建目录、`CMAKE_BUILD_TYPE`、缓存开关（如 `STL_ENABLE_ASAN`）      |
+| 命令行              | 只选 preset：`cmake --preset …` → `cmake --build --preset …` → `ctest --preset …` |
+
+配置 preset 一览：
+
+| 配置 preset     | 生成器                                | 关键设置                                      | 构建目录              |
+| --------------- | ------------------------------------- | --------------------------------------------- | --------------------- |
+| `win-msvc`      | Visual Studio 16 2019 / x64（多配置） | 仅 Windows 可用（`condition.hostSystemName`） | `build/win-msvc`      |
+| `win-msvc-asan` | 继承 `win-msvc`                       | `STL_ENABLE_ASAN=ON`                          | `build/win-msvc-asan` |
+| `linux-base`    | Ninja（隐藏基座）                     | 仅 Linux 可用；供 `inherits` 复用             | —                     |
+| `linux-ninja`   | 继承 `linux-base`                     | `CMAKE_BUILD_TYPE=Debug`                      | `build/linux-ninja`   |
+| `linux-asan`    | 继承 `linux-base`                     | Debug + `STL_ENABLE_ASAN=ON`                  | `build/linux-asan`    |
+
+几个关键机制：
+
+- **`inherits` + 隐藏基座**：`linux-base` 用 `hidden: true` 只做公共配置（Ninja、Linux 条件、构建目录模板），`linux-ninja` / `linux-asan` 只写差异；改一处公共项，所有派生 preset 一起生效；
+- **`condition.hostSystemName`**：Windows preset 在 Linux 上、Linux preset 在 Windows 上会被自动排除，`cmake --list-presets` 只列出当前平台可用的；
+- **`binaryDir: ${sourceDir}/build/${presetName}`**：每个 preset 独立构建目录，Debug / ASan / Release 互不污染；
+- **多配置 vs 单配置**：VS 生成器是多配置，`cmake --build --preset win-msvc-debug` 用 build preset 的 `configuration: Debug` 选配置；Ninja 是单配置，Debug/Release 由 configure preset 里的 `CMAKE_BUILD_TYPE` 决定；
+- **build/test preset 引用 configure preset**：`configurePreset` 把“用哪个构建目录、哪个生成器”绑定好，所以 `ctest --preset win-msvc-debug` 不需要再写 `--test-dir` 和 `-C Debug`；
+- **本地覆盖**：个人路径/临时选项放 `CMakeUserPresets.json`（已 gitignore），不污染团队共用的 `CMakePresets.json`。
+
+工程习惯：
+
+- **新增一种构建配置 = 往 `CMakePresets.json` 加一个 preset**，而不是在 README/脚本里维护第二套命令；
+- 文档、CI、IDE（VSCode CMake Tools）都消费同一份 preset；
+- 用 `cmake --list-presets` 发现当前平台可用配置，不靠记忆。
+
+## A2. 工具链与 ASan
+
+- MSVC：`/W4 /permissive- /utf-8`；GCC：`-Wall -Wextra -Wpedantic`；当前双端 0 warning；
+- ASan：MSVC `/fsanitize=address` + `/INCREMENTAL:NO`；GCC `-fsanitize=address -fno-omit-frame-pointer`（编译 + 链接）；
+- Windows ASan 运行时 DLL 不在默认 PATH：在 VS 开发者命令提示符中运行，或把运行时目录加入 PATH，否则 `0xc0000135`；
+- 能力矩阵：
+
+| 检查                    | MSVC ASan（Windows） | GCC/Clang ASan（Linux） |
+| ----------------------- | -------------------- | ----------------------- |
+| 堆越界、UAF、重复释放   | ✅                    | ✅                       |
+| `new[]/delete[]` 不匹配 | ✅                    | ✅                       |
+| 内存泄漏（LSan）        | ❌ 不支持             | ✅ 默认开启              |
+
+- **Linux ASan 是泄漏门禁**；Windows 查泄漏用普通 Debug + `_CrtSetDbgFlag(_CRTDBG_ALLOC_MEM_DF | _CRTDBG_LEAK_CHECK_DF)` 或 Application Verifier（不要与 ASan 混用）。
+
+## A3. VSCode 工作区配置
+
+`.vscode/` 只提交团队共享的三份配置；机器相关/自动生成的文件（`c_cpp_properties.json`、`BROWSE.VC.DB*`、`build/`）全部 gitignore（见 `.gitignore`）。
+
+| 文件 | 作用 | 关键点 |
+|---|---|---|
+| `settings.json` | 工作区编辑器与 CMake 设置 | CMake 工程指到 `stl/`；IntelliSense 由 CMake Tools 提供；LF、保存格式化、末尾换行、去尾空格 |
+| `launch.json` | 调试启动配置（DAP） | Windows `cppvsdbg` + MSVC 产物；WSL `cppdbg` + gdb；`program` 指向对应 preset 的产物 |
+| `extensions.json` | 推荐扩展 | cpptools、cmake-tools、remote-wsl、editorconfig |
+
+### settings.json
+
+- `cmake.sourceDirectory: "${workspaceFolder}/stl"`：仓库根是课程容器，CMakeLists 在 `stl/`；不指路的话 CMake Tools 会在根目录找不到工程；
+- `C_Cpp.default.configurationProvider: "ms-vscode.cmake-tools"`：IntelliSense 用 CMake Tools 的配置（编译命令、include 路径），而不是手写 `c_cpp_properties.json`；
+- `files.eol: "\n"`：与 `.gitattributes` / `.editorconfig` 一起把换行钉死在 LF；
+- `editor.formatOnSave` + `files.insertFinalNewline` + `files.trimTrailingWhitespace`：保存时交给 clang-format（C/C++ 扩展）格式化，并保持文件卫生；
+- 不提交 `c_cpp_properties.json`：它由 CMake Tools 生成，属于本机缓存。
+
+### launch.json
+
+两个启动配置：
+
+| 配置 | `type` | `program` | 说明 |
+|---|---|---|---|
+| `Windows: debug_demo (MSVC)` | `cppvsdbg` | `${workspaceFolder}/stl/build/win-msvc/Debug/debug_demo.exe` | VS 生成器是多配置，产物在 `Debug/` 子目录 |
+| `WSL: debug_demo (gdb)` | `cppdbg` | `${workspaceFolder}/stl/build/linux-ninja/debug_demo` | Ninja 是单配置，产物直接在构建目录根 |
+
+- `cwd` 都设为 `${workspaceFolder}/stl`，程序里的相对路径按工程根解析；
+- WSL 配置用 `MIMode: "gdb"`、`miDebuggerPath: "/usr/bin/gdb"`，并开启 `-enable-pretty-printing`；
+- Windows 配置用 `console: "integratedTerminal"`，输入/输出留在 VSCode 终端；
+- **调试器不负责构建**：先 `cmake --build --preset …` 再启动；要让 launch 自动构建可加 `preLaunchTask`，但当前保持显式构建，便于确认用的是哪个 preset、哪个构建目录；
+- 新增调试目标：复制一个配置，改 `name` 和 `program`，不要写死绝对路径。
+
+### extensions.json
+
+- `ms-vscode.cpptools`：C/C++ 语言支持，也是 `cppvsdbg` 调试器的提供者；
+- `ms-vscode.cmake-tools`：CMake 集成，选择 preset、构建、跑测试，并给 IntelliSense 提供配置；
+- `ms-vscode-remote.remote-wsl`：WSL 远程开发，配合 `cppdbg` + gdb；
+- `editorconfig.editorconfig`：让根目录 `.editorconfig` 生效。
+
+### 为什么只提交这三份
+
+判断标准：**换一台机器打开工作区就应该一致的内容，提交；需要本机生成/手改的内容，忽略。**
+
+- `settings.json` / `launch.json` / `extensions.json` 是团队共享的编辑器行为，与环境无关；
+- `c_cpp_properties.json`、`BROWSE.VC.DB*` 是本机缓存，`build/` 是构建产物，`CMakeUserPresets.json` 是个人覆盖——全部在 `.gitignore`；
+- 这样新成员克隆后只需装推荐扩展、选 preset，就能复现构建与调试。
+
+## A4. 编码与格式化
+
+- UTF-8 + LF（`.gitattributes` / `.editorconfig`）；
+- 库/测试字符串字面量用 ASCII，中文只进注释；应用文案用 `u8` + 平台边界转换（D12）；
+- `.clang-format`：Google 基线 + 4 空格 + 100 列 + 指针贴类型 + Stroustrup 大括号；
+- 注释只写代码表达不了的约束（不变量、取舍原因），不复述代码；
+- 文件/目录名 ASCII（D8）。
+
+## A5. 测试纪律
+
+- 每个里程碑先有测试；`ctest` 是唯一验收入口；
+- 不用 `<cassert>`（`NDEBUG` 会静默移除）；用 `tests/mini_test.hpp`；
+- 每个 commit 四套 preset 全绿：Windows Debug/ASan、Linux Ninja/ASan；
+- 涉及内存的改动额外要求 ASan 无报告；失败路径（`length_error`）必须测试；
+- 测试文件命名 `tests/test_*.cpp`。
+
+## A6. 提交与分支
+
+- 轻量 conventional commits：`feat:` / `fix:` / `test:` / `docs:` / `chore:` / `style:`；
+- 纯格式化单独 `style:` 提交；
+- 每个 commit 必须可构建、四套测试全绿；
+- 高风险实验开短命分支（`experiment/*`），完成即合并删除。
+
+## A7. ADR 与活文档
+
+- 每个非显然取舍写进 [teaching-plan.md](teaching-plan.md) §3（结论 + 一句话理由，D1–D15）；
+- 语义变更（如 capacity 口径）要在依赖功能之前完成，并在同一个 commit 更新代码、测试、文档；
+- 允许实现比标准更强的契约（被移后为空、`shrink_to_fit` 绑定），前提是注释写清、测试钉死；
+- 笔记、README 不复制 ADR 表格；用“链接 + 映射”表达引用，避免两处维护造成漂移；
+- 不要拿 std 的实现现状当契约。
+
+## A8. AI 协作红线
+
+- 容器实现体必须由学员手写；AI 不得代写任务范围内的实现；
+- AI 可以：讲解概念、出思考题、给接口骨架（声明 + 注释）、review（🔴/🟡/🔵）、生成模板性配置（需批准）；
+- 学员可对具体任务授权“你来改”，授权仅对当次任务有效。
+
+---
+
+# Part B · 通用工程原则
+
+## B1. 所有权与生命周期
+
+**原则**：每个资源只有一个主人；主人负责释放；构造失败不能泄漏；析构只释放、不抛。
+
+**为什么**：异常会跳过“手动清理”路径；裸指针没有析构语义，默认拷贝/移动只是复制地址。
+
+**String 落点**：`data_` 是唯一拥有者，析构 `delete[]`；构造函数先完成所有可能抛的操作，再让对象进入有效状态；`reallocate` 先分配后释放（C5）。
+
+**迁移**：Vector 的缓冲由容器独占；**元素**的生命周期与缓冲分离——扩容时用 placement new 构造、显式调用析构，不能对非 trivial 元素用 `memcpy`。
+
+## B2. Rule of Five / Rule of Zero
+
+**原则**：类需要自定义析构（或拷贝/移动）时，通常五个特殊成员都要考虑；反之，成员全是 RAII 类型时一个都不写（Rule of Zero）。
+
+**为什么**：声明析构或拷贝操作会抑制隐式移动；默认移动对裸指针是逐位复制——两个对象指向同一块内存，析构时 double-free。
+
+**String 落点**：M2 显式 `= delete` 移动，M3 手写移动；`String(String&&) = default` 是灾难（C4）。
+
+**迁移**：Vector 同样要五件套；元素类型是否 `noexcept` 移动，会影响 Vector 扩容策略。
+
+## B3. 值语义、值类别与 `std::move`
+
+**原则**：左值走拷贝，右值走移动；`std::move(x)` 只是把 `x` 转成 `T&&` 的 cast，本身不搬运任何字节；真正的搬运发生在被选中的移动构造/赋值体内。
+
+**为什么**：重载决议由静态类型和值类别决定；`const T&&` 不能绑定 `T&&`，会退回拷贝；赋值运算符的返回值是左值，链式赋值不会传播“右值性”。
+
+**String 落点**：`String b = std::move(a)` 调用移动构造；`s2 = s1 = std::move(s0)` 只有内层移动（C4/C7）。
+
+**迁移**：函数参数按值接收 + `std::move` 转入成员；返回局部对象依赖复制省略/移动；不要对 `const` 对象用 `std::move` 期待移动。
+
+## B4. 异常安全
+
+**原则**：区分不抛（nothrow）、强保证（失败时对象不变）、基本保证（仍有效但内容可变）。强保证的通用模板是：**先获取新资源 → 用不抛的操作填充 → 释放旧资源 → 更新状态**。
+
+**为什么**：一旦先释放旧资源，后续分配失败就无法回滚；`noexcept` 函数内抛异常等于 `std::terminate`。
+
+**String 落点**：拷贝赋值、`reserve`、`push_back`、`shrink_to_fit` 都是强保证；移动构造 `noexcept`（内部 1 字节分配失败 = terminate，C4）；失败路径测试见 C10。
+
+**迁移**：Vector 扩容时若元素移动可能抛，标准库改为拷贝以保住强保证；元素构造中途失败要销毁已构造元素并释放新缓冲。
+
+## B5. 接口契约：单位、状态、`noexcept`
+
+**原则**：公开 API 必须明确三件事——**单位**（长度/容量是否含结尾符）、**状态契约**（被移后、空对象、失败后）、**异常规格**（是否 `noexcept`）。
+
+**为什么**：单位混用是 off-by-one 的温床；被移后状态若只写“有效”无法测试；`noexcept` 会影响标准库选择移动还是拷贝。
+
+**String 落点**：`capacity()` 是可容纳字符数（不含 `'\0'`），缓冲字节数 = `capacity()+1`；被移后为空串、capacity 不保证、自移动 no-op；`reserve/push_back/shrink_to_fit` 都不是 `noexcept`（C2–C5）。
+
+**迁移**：Vector 的 `capacity()` 是元素个数；被移后容器 valid but unspecified；元素移动构造的 `noexcept` 决定扩容搬迁方式。
+
+## B6. 整数与边界：先判断、后计算
+
+**原则**：所有尺寸算术在乘法/加法**之前**判断溢出；无符号回绕是“定义良好”的静默错误；容量类接口超限时抛 `std::length_error`。
+
+**为什么**：回绕后再比较，比较的是错误的小数字；浮点参与尺寸计算会丢精度，越界转换是 UB。
+
+**String 落点**：`kMaxCapacity = SIZE_MAX - 1`；2× 用减法判断 `cap <= kMaxCapacity - cap`；1.5× 判断 `cap <= kMaxCapacity - cap/2`；2.5× 分两步（C6）。
+
+**迁移**：Vector 用 `max_size()`/`difference_type`；任何 `size + n` 都要先确认上限。
+
+## B7. 复杂度与均摊：几何增长
+
+**原则**：按几何因子扩容，才能让 `push_back` 摊还 O(1)；每次 +1 会退化成 O(n) 单次、O(n²) 总拷贝。
+
+**为什么**：2× 增长的总拷贝量 `1+2+4+…+n < 2n`；1.5× 约 3n；每次 +1 约 n²/2。
+
+**String 落点**：本项目 2×，公式 `max(2×capacity, size+1)`（C5/C6）；测试用 N vs 4N 的扩容次数差验证，不锁精确次数（C10）。
+
+**迁移**：Vector 的增长因子（2×/1.5×）有同样的时间/空间/碎片取舍；生产库常用 1.5×。
+
+## B8. 测试策略：契约 vs 白盒，正常 vs 失败
+
+**原则**：测试分两类——**契约测试**验证用户可依赖的行为；**白盒测试**验证当前实现策略，必须标注、允许未来重构时改写。失败路径（溢出、分配失败、空对象）和正常路径同等重要。
+
+**为什么**：把实现细节当契约，重构时会被自己的测试挡住；只测正常路径，异常安全就是一句空话。
+
+**String 落点**：指针易主、capacity 变化次数是白盒；`size()/empty()/内容/被移后为空`是契约；`reserve(SIZE_MAX)` 抛 `length_error` 且对象不变（C10）。
+
+**迁移**：Vector 的迭代器失效、元素搬移次数是白盒；元素内容、size、异常安全是契约。
+
+## B9. 性能取舍：时间、空间、实现复杂度
+
+**原则**：先正确和可测，再谈性能；性能取舍要写出**代价**（时间/空间/异常行为），不要只写“更快”。
+
+**为什么**：移动语义、增长因子、SSO 都有反直觉的代价（如移动构造里的一次小分配）；不记录就会在下次重构时被“优化”回去。
+
+**String 落点**：swap 式移动赋值零分配但会保留目标旧缓冲；std::string 的 moved-from 形状依赖 SSO；2× 比 1.5× 少拷贝但多浪费（C4/C6/C8）。
+
+**迁移**：Vector 的 `reserve`/增长因子、元素移动 vs 拷贝，都要用同一套取舍框架评估。
+
+---
+
+# Part C · String 设计档案
+
+> 这一部分是“本项目的具体决策与实现模式”。原则见 Part B，流程见 Part A。
+
+## C1. 数据模型与不变量
+
+```text
+data_      → 堆缓冲（至少 1 字节）
+size_      → 字符数（不含 '\0'）
+capacity_  → 可容纳字符数（不含 '\0'）；缓冲字节数 = capacity_ + 1
+```
+
+```cpp
+// 类不变量（任何时刻都成立，函数边界必须恢复）：
+// 1. data_ != nullptr；缓冲字节数 == capacity_ + 1
+// 2. data_[size_] == '\0'
+// 3. size_ <= capacity_          // size == capacity 是合法的“满”状态
+// 4. capacity_ 表示可容纳字符数（不含 '\0'）
+```
+
+- 私有 helper 返回时也要恢复不变量：`reallocate` 拷贝 `size_ + 1` 字节（含 `'\0'`）就是为了这一点；
+- `data_ != nullptr` 让析构、`c_str()`、空串操作都简化；被移后对象仍持有合法的 1 字节空缓冲。
+
+## C2. 容量口径（D15）
+
+- `capacity()` 返回**可容纳字符数，不含 `'\0'`**，与 `std::string` 同口径；
+- 缓冲字节数 = `capacity() + 1`；
+- 默认构造 `capacity() == 0`（1 字节缓冲只放 `'\0'`）；std 的 15 是 SSO，不是标准要求；
+- `size() <= capacity()`；`size() == capacity()` 是合法的“满”状态；
+- 统一口径后，`reserve(n)` 的 `n`、`capacity()`、`size()` 全用字符单位，不需要每处记得 ±1。
+
+## C3. 构造、析构与拷贝（D13）
+
+- 默认构造：1 字节缓冲，`size_ = capacity_ = 0`；
+- 从 C 字符串构造：`size = strlen(s)`，`capacity_ = size`，分配 `size + 1` 字节，`data_[size] = '\0'`；规定 `s != nullptr`；
+- 拷贝构造：分配 `other.capacity_ + 1` 字节，拷贝 `size_ + 1` 字节；
+- 析构：`delete[] data_`，不抛；
+- 拷贝赋值（**容量策略感知**）：
+  1. 自赋值守卫 `if (this == &other) return *this;`
+  2. 容量足够 → 复用缓冲；不足 → **先分配后释放**；
+  3. 拷贝 `size_ + 1` 字节并更新 `size_/capacity_`；
+- 不用 copy-and-swap：交换会把 `capacity` 也换掉，违背“保留更大容量”；
+- `operator=(const char*)`：构造临时 `String tmp{s}`，再走拷贝赋值，从而保留容量策略；
+- `operator=` 返回 `String&`，支持链式赋值；但运算符返回值是左值，链式外层仍是拷贝（C7）。
+
+## C4. 移动语义与被移后契约（D14）
+
+- **必须手写**：`= default` 对裸指针是逐位拷贝、源不置空 → double-free；
+- 移动构造：委派默认构造（得到 1 字节空缓冲）+ `swap(other)`；代价是一次 1 字节分配；`noexcept` 下 OOM = terminate（已注释说明，M8 的 SSO 可消除）；
+- 移动赋值：自移动守卫 → `swap(other)` → 清空源（`size_ = 0; data_[0] = '\0';`）；零分配、O(1)；源拿到目标旧缓冲，内存不浪费；
+- **守卫必须在移动赋值里**：`swap` 只交换，“清空源”在自移动时会清空自己；`swap` 自身天然安全不代表整个移动赋值安全；
+- 被移后契约（强于标准的 valid but unspecified）：
+  - 空串：`size() == 0`、`c_str()` 可安全当 C 字符串、可析构、可重新赋值；
+  - `capacity()` 不保证（移动构造后为 0，移动赋值后为目标旧容量）；
+  - 自移动赋值是 no-op（内容不变）；
+- **不要追 std::string 的 moved-from 形状**：`capacity()==15/22` 是 SSO 内部缓冲，不是契约；M8 做 SSO 时再重新评估（测试里的指针断言已标 TODO）。
+
+## C5. 容量管理接口（D15）
+
+| 接口              | 语义                                                           | 实现要点                                                                               |
+| ----------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `reserve(n)`      | 保证 `capacity() >= n`；只增不减；no-op 条件 `n <= capacity()` | **精确分配** `n + 1` 字节；强异常保证                                                  |
+| `push_back(ch)`   | 追加一个字符                                                   | `size_ == capacity_` 时按 `max(2×capacity, size+1)` 增长；写字符、`++size_`、写 `'\0'` |
+| `shrink_to_fit()` | 收缩到 `capacity() == size()`                                  | 条件 `capacity_ > size_`；绑定承诺（std 是非约束）；会分配，不能 `noexcept`            |
+
+- 三者的内存操作都走同一个私有入口：
+
+```text
+reallocate(new_capacity):
+    前置：new_capacity >= size_
+    1. new char[new_capacity + 1]
+    2. memcpy(新, 旧, size_ + 1)      // 含 '\0'，恢复不变量
+    3. delete[] 旧
+    4. data_ = 新；capacity_ = new_capacity
+```
+
+- `ensure_capacity(target)` 只负责“判断 + 算新容量”，不直接操作内存；`reserve`/`shrink` 直接调 `reallocate`（精确），`push_back` 调 `ensure_capacity`（增长策略）。
+
+## C6. 增长策略与溢出防护
+
+```text
+push_back 满时：
+    新容量 = max(2 × capacity_, size_ + 1)
+    缓冲   = 新容量 + 1 字节
+
+上限：kMaxCapacity = SIZE_MAX - 1   // 缓冲字节数 = capacity_ + 1 不能回绕
+```
+
+- 增长因子用**整数**（本项目硬编码 2）：`size_t` 超过 2⁵³ 后 `double` 不能精确表示每个整数，`float` 更早（2²⁴）；浮点转回 `size_t` 越界是 UB；
+- 若将来实验 1.5× / 2.5×：
+  - 1.5×：`grown = capacity_ + capacity_ / 2`；溢出判断 `capacity_ <= kMaxCapacity - capacity_ / 2`；
+  - 2.5×：`2×capacity_ + capacity_ / 2`，先判 `2*capacity_` 不超限，再判加 `capacity_/2` 不超限；
+  - 一般 `p/q`：`capacity_ + capacity_*(p-q)/q`，先判乘法再判加法；
+  - **不要**写 `if (capacity_ * 3 / 2 <= kMaxCapacity)`：乘法先执行，回绕后比较的是错误值；
+- 超限抛 `std::length_error`（在分配之前）；失败后对象不变（强保证）。
+
+## C7. API 设计细节
+
+- `String(const char* s)` 与 `std::string` 一致，**不加 `explicit`**，允许 `String s = "abc";`；代价是隐式转换，需在文档中说明；
+- `operator=(const char*)` 与 `operator=(const String&)`、`operator=(String&&)` 三者并存：左值走拷贝、临时量走移动、C 字符串走临时 + 拷贝；
+- `operator=` 返回 `String&`；链式赋值 `a = b = c` 的外层是拷贝（返回值是左值）；
+- `swap(String&) noexcept`：三字段互换，自交换天然安全（无需守卫）；`std::swap` 由移动构造 + 两次移动赋值组成；
+- `c_str()` 返回内部缓冲指针；任何扩容/收缩/赋值都可能使其失效，文档中写明；
+- 访问器 `size/empty/capacity/c_str` 全部 `noexcept`；`reserve/push_back/shrink_to_fit` 都可能分配，不标 `noexcept`。
+
+## C8. 与 std::string 的对照
+
+| 维度             | 本项目 String                   | std::string            | 说明                         |
+| ---------------- | ------------------------------- | ---------------------- | ---------------------------- |
+| capacity 单位    | 字符（不含 `'\0'`）             | 字符（不含 `'\0'`）    | 已对齐                       |
+| 默认 capacity    | 0（heap-only 最小）             | 15/22（SSO）           | 实现差异，不是契约           |
+| 被移后           | 空串（本项目契约）              | valid but unspecified  | 我们更强；std 的 15 是 SSO   |
+| reserve 是否精确 | 精确                            | 实现可能按增长策略多给 | 标准只保证 `capacity() >= n` |
+| shrink_to_fit    | 绑定（说到做到）                | 非约束请求             | 我们更强                     |
+| 移动代价         | 构造一次 1 字节分配；赋值零分配 | SSO 下通常零分配       | M8 加 SSO 后重新评估         |
+| 容量增长         | 2×                              | 实现相关（1.5×/2×）    | 两者都满足均摊 O(1)          |
+
+**结论**：向 std 对齐的是**契约与单位**；不要对齐**实现现状**（SSO 容量、reserve 精确性）。
+
+## C9. String 专项事故案例
+
+| 事故                          | 根因                                                              | 修复/预防                                          |
+| ----------------------------- | ----------------------------------------------------------------- | -------------------------------------------------- |
+| 浅拷贝 double-free            | 默认拷贝/移动复制裸指针                                           | 深拷贝 + 手写移动；ASan 演示（M2 `copy_disaster`） |
+| `memcpy` 越界读               | `reallocate` 里按 `new_capacity + 1` 拷旧缓冲，而不是 `size_ + 1` | 先修长度；ASan 在两端抓到（普通构建全绿）          |
+| 忘记 `delete[]` 只在 Linux 报 | MSVC ASan 没有 LeakSanitizer                                      | Linux ASan 做泄漏门禁；Windows 用 CRT 调试堆       |
+| capacity 差 1                 | 口径混用（含/不含 `'\0'`）                                        | 统一为字符数；缓冲 = capacity+1；不变量 + 测试     |
+| 自移动后对象被清空            | 移动赋值缺守卫；swap 后清空源清到自己                             | 守卫放在移动赋值入口                               |
+| 赋值后容量丢失                | 临时量触发了移动赋值                                              | 明确值类别；容量策略测试                           |
+| 扩容后读到旧指针              | `c_str()`/迭代器失效                                              | 文档化失效规则；白盒测试注明                       |
+
+## C10. String 测试清单
+
+- 构造：默认、空串、短串、长串、任意 C 字符串（`nullptr` 是前置条件违反，不测）；
+- 拷贝：深拷贝、容量策略（短→长、长→短）、自赋值、链式、空串；
+- 移动：缓冲易主、源为空、源可复用、自移动 no-op、链式移动、`std::vector<String>` 扩容；
+- 容量：`reserve(n)` 后 `capacity() >= n`；`reserve(n)` 后连续 push n 次不扩容；N vs 4N 的扩容次数差；`shrink_to_fit` 收缩与 no-op；`reserve(SIZE_MAX)` 抛 `length_error` 且对象不变；
+- 属性：`size() <= capacity()`、`strlen(c_str()) == size()`、`c_str()[size()] == '\0'`、`noexcept` 的 `static_assert`；
+- 白盒断言（指针易主、capacity 变化次数）必须注释用途与 SSO 后的改写计划。
+
+---
+
+# Part D · 附录
+
+## D1. 开工检查清单
+
+**通用/新类：**
+
+- [ ] 不变量写下来了吗？每个函数边界都能恢复吗？
+- [ ] 谁拥有、谁释放、异常时谁清理？（Rule of Five / Rule of Zero）
+- [ ] 拷贝/移动是深拷贝/窃取，而不是逐位复制？
+- [ ] 移动构造/移动赋值标 `noexcept` 了吗？声明和定义一致吗？
+- [ ] 自赋值、自移动安全吗？守卫放在正确的函数里了吗？
+- [ ] 赋值/扩容/收缩遵循“先分配后释放”的强保证模式了吗？
+- [ ] 长度/容量单位统一吗？结尾符只在实现内部吗？
+- [ ] 所有算术在溢出前判断了吗？超限抛 `length_error` 了吗？
+- [ ] 析构、访问器、swap 是否 `noexcept`？有没有在 `noexcept` 里分配？
+- [ ] 测试覆盖正常/边界/失败路径吗？契约断言与白盒断言分开了吗？
+- [ ] 四套 preset 全绿、0 warning、ASan 无报告吗？
+- [ ] ADR、文档、文件头注释同步更新了吗？
+
+**容器（Vector 前夜）：**
+
+- [ ] 缓冲与元素生命周期分离（placement new / 显式析构）？
+- [ ] 扩容用 `move_if_noexcept`，而不是 `memcpy`？
+- [ ] `erase/insert` 的搬移用移动赋值，且知道无拷贝回退？
+- [ ] 迭代器/指针失效规则写清了吗？
+- [ ] `emplace_back` 参数转发、自引用插入（`v.insert(v.begin(), v[0])`）考虑了吗？
+- [ ] 元素构造失败时的清理路径测了吗？
+
+## D2. 事故速查
+
+| 症状                       | 根因                                  | 预防                                |
+| -------------------------- | ------------------------------------- | ----------------------------------- |
+| double free                | 默认拷贝/移动复制裸指针               | Rule of Five；手写移动；ASan        |
+| heap-buffer-overflow（读） | `memcpy` 长度用了新容量而非 `size_+1` | 注释写清拷贝契约；ASan 四套         |
+| 只在 Linux 报泄漏          | MSVC ASan 无 LSan                     | Linux ASan 门禁；Windows CRT 调试堆 |
+| capacity 差 1              | 含/不含 `'\0'` 的口径混用             | 统一字符口径；缓冲 = capacity+1     |
+| 静默的错误容量             | 无符号乘法先回绕再比较                | 先判断后计算；`kMaxCapacity`        |
+| 自移动后对象为空           | 移动赋值缺守卫                        | 守卫放在移动赋值入口                |
+| 赋值后容量丢失             | 临时量触发移动赋值                    | 明确值类别；容量策略测试            |
+| 悬垂指针/迭代器            | 扩容后继续用旧地址                    | 文档化失效规则；白盒测试注明        |
+| 浮点容量误差               | 用 `float/double` 算尺寸              | 整数/有理数因子                     |
+
+## D3. String → Vector 迁移对照
+
+| String（已实现）             | Vector（阶段 C）                                          |
+| ---------------------------- | --------------------------------------------------------- |
+| `data_ + size_ + capacity_`  | `begin / end / end_of_storage` 三指针                     |
+| 元素 `char`（trivial）       | 元素 `T`：placement new + 显式析构                        |
+| 扩容 `memcpy`                | 逐元素 `move_if_noexcept`（不抛则移动，否则拷贝）         |
+| 容量单位 = 字符              | 容量单位 = 元素                                           |
+| `push_back(char)`            | `push_back(const T&)` / `push_back(T&&)` / `emplace_back` |
+| 移动构造 `noexcept`          | 元素移动构造 `noexcept` 决定 vector 扩容是否移动          |
+| erase/insert 搬移 = 移动赋值 | 同样用移动赋值，无拷贝回退；迭代器失效更严格              |
+| 扩容失败回滚                 | 元素构造失败：销毁已构造元素、释放新缓冲，保持强保证      |
+| `s = s` 自赋值               | `v.insert(v.begin(), v[0])` 自引用插入是额外陷阱          |
+
+## D4. 决策索引
+
+本笔记直接引用的决策：
+
+| 决策 | 主题                                   | 笔记中的位置 |
+| ---- | -------------------------------------- | ------------ |
+| D13  | 拷贝赋值：容量复用、不用 copy-and-swap | C3           |
+| D14  | 移动语义与被移后状态                   | C4           |
+| D15  | 容量口径与增长策略                     | C2 / C5 / C6 |
+
+完整记录（背景、理由、日期）见 [teaching-plan.md](teaching-plan.md) §3；
+若本笔记与 ADR 冲突，以 ADR 为准。
+
+## D5. 参考
+
+- [teaching-plan.md](teaching-plan.md)：课程进度与 D1–D15 决策记录
+- [AGENTS.md](../AGENTS.md)：构建入口、代码规范、提交与 AI 协作红线
+- [string.hpp](../stl/include/stl/string.hpp)：契约与不变量
+- [string.cpp](../stl/src/string.cpp)：RAII、拷贝/移动、容量管理实现
+- [test_string.cpp](../stl/tests/test_string.cpp)：契约/白盒测试范例
+
+> 维护约定：Part A/B 保持稳定；Part C 随 M5–M8 追加（访问与修改、运算符、迭代器、SSO）。每个里程碑只追加“新接口的陷阱与测试方法”，不重写通用规则。
