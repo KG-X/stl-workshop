@@ -10,18 +10,26 @@ namespace stl {
 // 缓冲区字节数 = capacity_ + 1 <= SIZE_MAX，则 capacity_ 最多到 SIZE_MAX - 1
 static constexpr std::size_t kMaxCapacity = std::numeric_limits<std::size_t>::max() - 1;
 
+static inline std::size_t grow_capacity(std::size_t old_capacity)
+{
+    if (old_capacity <= kMaxCapacity - old_capacity)  // 判断 old_capacity * 2 <= kMaxCapacity
+        return old_capacity * 2;
+    else
+        return kMaxCapacity;
+}
+
 String::String() : data_(new char[1]{'\0'}), size_(0), capacity_(0) {}
 
-String::String(const char* s)
+String::String(const char* str)
 {
-    std::size_t size = std::strlen(s);
+    std::size_t size = std::strlen(str);
     std::size_t capacity = size;  // 可容纳字符数（不含 '\0'）
 
     // 分配内存（可能抛 bad_alloc）：缓冲字节数 = capacity + 1
     data_ = new char[capacity + 1];
 
     // 拷贝字符串（不含末尾'\0'）
-    std::memcpy(data_, s, size);
+    std::memcpy(data_, str, size);
 
     // 补末尾'\0'
     data_[size] = '\0';
@@ -75,9 +83,9 @@ String& String::operator=(const String& other)
     return *this;
 }
 
-String& String::operator=(const char* s)
+String& String::operator=(const char* str)
 {
-    String tmp{s};
+    String tmp{str};
     *this = tmp;  // 调用拷贝赋值，按照容量感知策略进行内存分配
 
     return *this;
@@ -150,9 +158,49 @@ void String::swap(String& other) noexcept
     other.capacity_ = tmp_capacity;
 }
 
+char& String::operator[](std::size_t pos)
+{
+    return data_[pos];
+}
+
+const char& String::operator[](std::size_t pos) const
+{
+    return data_[pos];
+}
+
+char& String::at(std::size_t pos)
+{
+    if (pos < size_)
+        return data_[pos];
+    throw std::out_of_range("pos >= size_");
+}
+
+const char& String::at(std::size_t pos) const
+{
+    if (pos < size_)
+        return data_[pos];
+    throw std::out_of_range("pos >= size_");
+}
+
+String& String::append(const char* str)
+{
+    append_impl(str, std::strlen(str));
+    return *this;
+}
+
+String& String::append(const String& other)
+{
+    append_impl(other.data_, other.size_);
+    return *this;
+}
+
 void String::push_back(char ch)
 {
-    ensure_capacity(size_ + 1);
+    if (size_ >= kMaxCapacity)  // 防 size_ + 1 超限
+        throw std::length_error("String capacity exceeds max size");
+
+    if (size_ == capacity_)
+        reallocate(std::max(grow_capacity(capacity_), size_ + 1));
 
     data_[size_] = ch;
     ++size_;
@@ -172,18 +220,37 @@ void String::reallocate(std::size_t new_capacity)
     capacity_ = new_capacity;
 }
 
-void String::ensure_capacity(std::size_t target_size)
+void String::append_impl(const char* src, std::size_t n)
 {
-    if (target_size <= capacity_)
+    if (n == 0)
         return;
 
-    std::size_t grown;
-    if (capacity_ <= kMaxCapacity - capacity_)  // 判断 capacity_ * 2 <= kMaxCapacity
-        grown = capacity_ * 2;
-    else
-        grown = kMaxCapacity;
+    if (n > kMaxCapacity - size_)
+        throw std::length_error("String capacity exceeds max size");
 
-    reallocate(std::max(grown, target_size));
+    std::size_t new_size = size_ + n;
+
+    if (new_size <= capacity_) {  // 无需扩容
+        // memcpy 安全性说明：合法自引用下，src + (n - 1) <= data_ + (size_ - 1)，
+        // data_ + size_ 是 '\0'，从 data_ + size_ 写入不会与 [src, src + (n - 1)] 重合
+        std::memcpy(data_ + size_, src, n);
+        data_[new_size] = '\0';
+        size_ = new_size;
+    }
+    else {  // 需要扩容
+        std::size_t new_capacity = std::max(grow_capacity(capacity_), new_size);
+        char* tmp_data = new char[new_capacity + 1];
+
+        std::memcpy(tmp_data, data_, size_);
+        std::memcpy(tmp_data + size_, src, n);
+        tmp_data[new_size] = '\0';
+
+        delete[] data_;
+
+        data_ = tmp_data;
+        size_ = new_size;
+        capacity_ = new_capacity;
+    }
 }
 
 }  // namespace stl

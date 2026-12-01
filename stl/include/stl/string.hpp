@@ -15,7 +15,7 @@ class String {
 public:
     // 构造
     String();
-    String(const char* s);  // 规定：s != nullptr
+    String(const char* str);  // [str, '\0')，str != nullptr
 
     // 析构
     ~String();
@@ -23,7 +23,7 @@ public:
     // 拷贝
     String(const String& other);
     String& operator=(const String& other);
-    String& operator=(const char* s);
+    String& operator=(const char* str);  // [str, '\0')，str != nullptr
 
     // 移动
     // 契约：移动后源对象变为空串
@@ -43,6 +43,27 @@ public:
 
     void swap(String& other) noexcept;
 
+    // 访问
+    // operator[] 不做边界检查
+    // 说明：可读 pos <= size_，可写 pos < size_，写 pos == size_ 或 pos > size_ 属 UB
+    char& operator[](std::size_t pos);
+    const char& operator[](std::size_t pos) const;
+
+    // at 做检查边界
+    // 说明：pos >= size_ 抛 std::out_of_range
+    char& at(std::size_t pos);
+    const char& at(std::size_t pos) const;
+
+    // 拼接
+    // 说明：当字符串长度超出系统允许的最大长度时将抛 std::length_error（目前无法测试该异常）;
+    //      当内存分配失败时抛 std::bad_alloc;
+    //      强异常保证，失败时对象不变。
+    String& append(const char* str);  // [str, '\0')，str != nullptr
+    String& append(const String& other);
+
+    inline String& operator+=(const char* str) { return append(str); }
+    inline String& operator+=(const String& other) { return append(other); }
+
     void push_back(char ch);
 
 private:
@@ -51,8 +72,8 @@ private:
     // 异常等级：强异常保证，先分配后释放
     void reallocate(std::size_t new_capacity);
 
-    // 保证 capacity_ >= target_size；不足时按增长策略扩容
-    void ensure_capacity(std::size_t target_size);
+    // 把 [src, src + n) 追加到末尾，统一处理“容量足够/需扩容”两条路径
+    void append_impl(const char* src, std::size_t n);
 
 private:
     char* data_;            // 堆上数据（至少 1 byte）
