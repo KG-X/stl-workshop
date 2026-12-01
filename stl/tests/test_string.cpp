@@ -1,4 +1,5 @@
-// tests/test_string.cpp —— M1-M4：构造/析构、深拷贝与容量策略感知的赋值、移动语义、容量管理
+// tests/test_string.cpp
+// M1-M5：构造/析构、深拷贝与容量策略感知的赋值、移动语义、容量管理、访问、追加
 #include <cstring>
 #include <limits>
 #include <stdexcept>
@@ -467,6 +468,27 @@ static void test_std_swap()
     CHECK(std::strcmp(s2.c_str(), kShortRawStr) == 0);
 }
 
+static void test_push_back()
+{
+    // 构造 't' 与 '\0' 交替的内存串
+    constexpr int n = 10000;
+    char raw[n];
+    for (int i = 0; i < n; ++i) {
+        raw[i] = (i & 0b1 ? '\0' : 't');
+    }
+
+    // 逐个追加，并依次验证整串
+    stl::String s;
+    for (int i = 0; i < n; ++i) {
+        s.push_back(i & 0b1 ? '\0' : 't');
+        CHECK_EQ(s.size(), static_cast<std::size_t>(i + 1));
+        if (s.size() == static_cast<std::size_t>(i + 1)) {
+            CHECK(std::memcmp(s.c_str(), raw, i + 1) == 0);
+            CHECK(s.c_str()[s.size()] == '\0');
+        }
+    }
+}
+
 static void test_expansion()
 {
     constexpr int n = 10000;
@@ -600,6 +622,466 @@ static void test_shrink_to_fit(const char* raw)
     CHECK(std::strcmp(s.c_str(), raw) == 0);
 }
 
+static_assert(
+    std::is_same_v<decltype(std::declval<const stl::String>()[std::declval<std::size_t>()]),
+                   const char&>);
+static_assert(
+    std::is_same_v<decltype(std::declval<stl::String>()[std::declval<std::size_t>()]), char&>);
+static void test_operator_subscript(const char* raw)
+{
+    stl::String s(raw);
+    const stl::String& c_s = s;
+    auto size = s.size();
+
+    // 检查 const 版本
+    for (std::size_t i = 0; i < size; ++i) {
+        CHECK_EQ(c_s[i], raw[i]);
+    }
+    CHECK_EQ(c_s[size], '\0');
+    CHECK_EQ(c_s.size(), size);  // 访问后 size 不变
+    CHECK(std::memcmp(c_s.c_str(), raw, size) == 0);
+
+    // 检查非 const 版本
+    for (std::size_t i = 0; i < size; ++i) {
+        CHECK_EQ(s[i], raw[i]);
+
+        char test_ch = (raw[i] != 'x' ? 'x' : 'X');
+        s[i] = test_ch;
+        CHECK_EQ(s[i], test_ch);
+
+        s[i] = raw[i];
+        CHECK_EQ(s[i], raw[i]);
+    }
+    CHECK_EQ(s[size], '\0');
+    CHECK_EQ(s.size(), size);  // 访问后 size 不变
+    CHECK(std::memcmp(s.c_str(), raw, size) == 0);
+}
+
+static_assert(
+    std::is_same_v<decltype(std::declval<const stl::String>().at(std::declval<std::size_t>())),
+                   const char&>);
+static_assert(
+    std::is_same_v<decltype(std::declval<stl::String>().at(std::declval<std::size_t>())), char&>);
+static void test_at(const char* raw)
+{
+    stl::String s(raw);
+    const stl::String& c_s = s;
+    auto size = s.size();
+
+    // 检查 const 版本
+    for (std::size_t i = 0; i < size; ++i) {
+        CHECK_EQ(c_s.at(i), raw[i]);
+    }
+    CHECK_EQ(c_s.size(), size);
+    CHECK_EQ(c_s[size], '\0');
+    CHECK(std::memcmp(c_s.c_str(), raw, size) == 0);
+
+    bool threw = false;
+    try {
+        c_s.at(size);
+    }
+    catch (const std::out_of_range&) {
+        threw = true;
+    }
+    CHECK(threw);
+    CHECK_EQ(c_s.size(), size);
+    CHECK_EQ(c_s[size], '\0');
+    CHECK(std::memcmp(c_s.c_str(), raw, size) == 0);
+
+    threw = false;
+    try {
+        c_s.at(size + 1);
+    }
+    catch (const std::out_of_range&) {
+        threw = true;
+    }
+    CHECK(threw);
+    CHECK_EQ(c_s.size(), size);
+    CHECK_EQ(c_s[size], '\0');
+    CHECK(std::memcmp(c_s.c_str(), raw, size) == 0);
+
+    // 检查非 const 版本
+    for (std::size_t i = 0; i < size; ++i) {
+        CHECK_EQ(s.at(i), raw[i]);
+
+        char test_ch = (raw[i] != 'x' ? 'x' : 'X');
+        s.at(i) = test_ch;
+        CHECK_EQ(s.at(i), test_ch);
+
+        s.at(i) = raw[i];
+        CHECK_EQ(s.at(i), raw[i]);
+    }
+    CHECK_EQ(s.size(), size);
+    CHECK_EQ(s[size], '\0');
+    CHECK(std::memcmp(s.c_str(), raw, size) == 0);
+
+    threw = false;
+    try {
+        s.at(size);
+    }
+    catch (const std::out_of_range&) {
+        threw = true;
+    }
+    CHECK(threw);
+    CHECK_EQ(s.size(), size);
+    CHECK_EQ(s[size], '\0');
+    CHECK(std::memcmp(s.c_str(), raw, size) == 0);
+
+    threw = false;
+    try {
+        s.at(size + 1);
+    }
+    catch (const std::out_of_range&) {
+        threw = true;
+    }
+    CHECK(threw);
+    CHECK_EQ(s.size(), size);
+    CHECK_EQ(s[size], '\0');
+    CHECK(std::memcmp(s.c_str(), raw, size) == 0);
+}
+
+static void test_append(const char* raw_initial, const char* raw, std::size_t length)
+{
+    auto size_initial = std::strlen(raw_initial);
+
+    std::vector<char> raw_cat;
+    std::size_t raw_cat_length = size_initial + length;
+    raw_cat.resize(raw_cat_length + 1);
+    std::memcpy(raw_cat.data(), raw_initial, size_initial);
+    std::memcpy(raw_cat.data() + size_initial, raw, length);
+    raw_cat[raw_cat_length] = '\0';
+
+    // append
+    {
+        // append(const String& other)
+        // 该情况是内存串，用内存判断方法
+        stl::String s1(raw_initial);
+        s1.append(stl::String{
+            raw});  // TODO：新增带长度构造后改 stl::String(raw, length)，以测试中间带 '\0' 情形
+        CHECK_EQ(s1.size(), raw_cat_length);
+        CHECK(s1.size() <= s1.capacity());
+        if (s1.size() == raw_cat_length)
+            CHECK(std::memcmp(s1.c_str(), raw_cat.data(), raw_cat_length + 1) == 0);
+
+        // append(const char* str)
+        // 该情况是字符串，用字符串判断方法
+        stl::String s2(raw_initial);
+        s2.append(raw);
+        CHECK_EQ(s2.size(), size_initial + std::strlen(raw));
+        CHECK(s2.size() <= s2.capacity());
+        if (s2.size() == size_initial + std::strlen(raw))
+            CHECK(std::strcmp(s2.c_str(), raw_cat.data()) == 0);
+    }
+
+    // operator+=
+    {
+        // operator+=(const String& other)
+        // 该情况是内存串，用内存判断方法
+        stl::String s1(raw_initial);
+        s1 += stl::String{
+            raw};  // TODO：新增带长度构造后改 stl::String(raw, length)，以测试中间带 '\0' 情形
+        CHECK_EQ(s1.size(), raw_cat_length);
+        CHECK(s1.size() <= s1.capacity());
+        if (s1.size() == raw_cat_length)
+            CHECK(std::memcmp(s1.c_str(), raw_cat.data(), raw_cat_length + 1) == 0);
+
+        // operator+=(const char* str)
+        // 该情况是字符串，用字符串判断方法
+        stl::String s2(raw_initial);
+        s2 += raw;
+        CHECK_EQ(s2.size(), size_initial + std::strlen(raw));
+        CHECK(s2.size() <= s2.capacity());
+        if (s2.size() == size_initial + std::strlen(raw))
+            CHECK(std::strcmp(s2.c_str(), raw_cat.data()) == 0);
+    }
+
+    // 返回值
+    stl::String s(raw_initial);
+    CHECK(&(s.append("test")) == &s);
+    CHECK(&(s.append(stl::String{"test"})) == &s);
+    CHECK(&(s += "test") == &s);
+    CHECK(&(s += stl::String{"test"}) == &s);
+}
+
+static void test_append_empty_string(const char* raw_initial)
+{
+    stl::String s(raw_initial);
+    auto size = s.size();
+    auto ptr = s.c_str();
+
+    s.append("");
+    CHECK(s.size() == size);
+    CHECK(s.c_str() == ptr);
+    CHECK(std::strcmp(s.c_str(), raw_initial) == 0);
+
+    s.append(stl::String{""});
+    CHECK(s.size() == size);
+    CHECK(s.c_str() == ptr);
+    CHECK(std::strcmp(s.c_str(), raw_initial) == 0);
+
+    s += "";
+    CHECK(s.size() == size);
+    CHECK(s.c_str() == ptr);
+    CHECK(std::strcmp(s.c_str(), raw_initial) == 0);
+
+    s += stl::String{""};
+    CHECK(s.size() == size);
+    CHECK(s.c_str() == ptr);
+    CHECK(std::strcmp(s.c_str(), raw_initial) == 0);
+}
+
+static void test_append_string_with_inner_zero_char()
+{
+    stl::String s1("a");
+    s1.push_back('\0');
+    s1.push_back('b');  // size 3，内容 a \0 b
+    CHECK(s1.size() == 3U);
+    CHECK(std::memcmp(s1.c_str(), "a\0b", 4U) == 0);
+
+    stl::String s2("x");
+    s2.append(s1);  // String 重载：size 4，内容 x a \0 b
+    CHECK(s2.size() == 4U);
+    CHECK(std::memcmp(s2.c_str(), "xa\0b", 5U) == 0);
+
+    stl::String s3("x");
+    s3.append(s1.c_str());  // const char* 重载：size 2，内容 x a（C 串语义）
+    CHECK(s3.size() == 2U);
+    CHECK(std::memcmp(s3.c_str(), "xa", 3U) == 0);
+
+    s1.append(s1);  // String 重载：自引用 + 内嵌 '\0'：size 6，内容 a \0 b a \0 b
+    CHECK(s1.size() == 6U);
+    CHECK(std::memcmp(s1.c_str(), "a\0ba\0b", 7U) == 0);
+
+    s1.append(s1.c_str());  // const char* 重载：自引用 + 内嵌 '\0'：size 7，内容 a \0 b a \0 b a
+    CHECK(s1.size() == 7U);
+    CHECK(std::memcmp(s1.c_str(), "a\0ba\0ba", 8U) == 0);
+}
+
+static void test_append_after_reserve(const char* raw_initial, std::size_t raw_length)
+{
+    constexpr char test_str[] = "abcdefghijklmnopqrstuvwxyz0123456789";
+    constexpr std::size_t test_str_length = sizeof(test_str) - 1;
+
+    std::vector<char> raw_cat;
+    std::size_t raw_cat_length = raw_length + test_str_length;
+    raw_cat.resize(raw_cat_length + 1);
+    std::memcpy(raw_cat.data(), raw_initial, raw_length);
+    std::memcpy(raw_cat.data() + raw_length, test_str, test_str_length);
+    raw_cat[raw_cat_length] = '\0';
+
+    // TODO：新增带长度构造后，构造方式改为 stl::String(raw, length)
+    // 测试 append(const char* str)
+    {
+        stl::String s(raw_initial);
+        s.reserve(raw_cat_length);
+        auto ptr = s.c_str();
+
+        s.append(test_str);
+        CHECK_EQ(s.c_str(), ptr);
+        CHECK_EQ(s.size(), raw_cat_length);
+        CHECK(s.size() <= s.capacity());
+        CHECK(std::memcmp(s.c_str(), raw_cat.data(), raw_cat_length + 1) == 0);
+    }
+
+    // 测试 append(const String& other)
+    {
+        stl::String s(raw_initial);
+        s.reserve(raw_cat_length);
+        auto ptr = s.c_str();
+
+        s.append(stl::String{test_str});
+        CHECK_EQ(s.c_str(), ptr);
+        CHECK_EQ(s.size(), raw_cat_length);
+        CHECK(s.size() <= s.capacity());
+        CHECK(std::memcmp(s.c_str(), raw_cat.data(), raw_cat_length + 1) == 0);
+    }
+
+    // 测试 operator+=(const char* str)
+    {
+        stl::String s(raw_initial);
+        s.reserve(raw_cat_length);
+        auto ptr = s.c_str();
+
+        s += test_str;
+        CHECK_EQ(s.c_str(), ptr);
+        CHECK_EQ(s.size(), raw_cat_length);
+        CHECK(s.size() <= s.capacity());
+        CHECK(std::memcmp(s.c_str(), raw_cat.data(), raw_cat_length + 1) == 0);
+    }
+
+    // 测试 operator+=(const String& other)
+    {
+        stl::String s(raw_initial);
+        s.reserve(raw_cat_length);
+        auto ptr = s.c_str();
+
+        s += stl::String{test_str};
+        CHECK_EQ(s.c_str(), ptr);
+        CHECK_EQ(s.size(), raw_cat_length);
+        CHECK(s.size() <= s.capacity());
+        CHECK(std::memcmp(s.c_str(), raw_cat.data(), raw_cat_length + 1) == 0);
+    }
+}
+
+static void test_self_append(const char* raw)
+{
+    std::size_t raw_length = std::strlen(raw);
+
+    // 自拼接结果
+    std::vector<char> raw_cat;
+    std::size_t raw_cat_length = raw_length * 2;
+    raw_cat.resize(raw_cat_length + 1);
+    std::memcpy(raw_cat.data(), raw, raw_length);
+    std::memcpy(raw_cat.data() + raw_length, raw, raw_length);
+    raw_cat[raw_cat_length] = '\0';
+
+    // s.append(s)
+    {
+        // 扩容情形
+        stl::String s1(raw);
+        s1.append(s1);
+        CHECK_EQ(s1.size(), raw_cat_length);
+        CHECK(s1.size() <= s1.capacity());
+        CHECK(std::memcmp(s1.c_str(), raw_cat.data(), raw_cat_length + 1) == 0);
+
+        // 不扩容情形
+        stl::String s2(raw);
+        s2.reserve(raw_cat_length);
+        auto ptr2 = s2.c_str();
+        s2.append(s2);
+        CHECK_EQ(s2.c_str(), ptr2);
+        CHECK_EQ(s2.size(), raw_cat_length);
+        CHECK(s2.size() <= s2.capacity());
+        CHECK(std::memcmp(s2.c_str(), raw_cat.data(), raw_cat_length + 1) == 0);
+    }
+
+    // s.append(s.c_str())
+    {
+        // 扩容情形
+        stl::String s1(raw);
+        s1.append(s1.c_str());
+        CHECK_EQ(s1.size(), raw_cat_length);
+        CHECK(s1.size() <= s1.capacity());
+        CHECK(std::memcmp(s1.c_str(), raw_cat.data(), raw_cat_length + 1) == 0);
+
+        // 不扩容情形
+        stl::String s2(raw);
+        s2.reserve(raw_cat_length);
+        auto ptr2 = s2.c_str();
+        s2.append(s2.c_str());
+        CHECK_EQ(s2.c_str(), ptr2);
+        CHECK_EQ(s2.size(), raw_cat_length);
+        CHECK(s2.size() <= s2.capacity());
+        CHECK(std::memcmp(s2.c_str(), raw_cat.data(), raw_cat_length + 1) == 0);
+    }
+
+    // s += s
+    {
+        // 扩容情形
+        stl::String s1(raw);
+        s1 += s1;
+        CHECK_EQ(s1.size(), raw_cat_length);
+        CHECK(s1.size() <= s1.capacity());
+        CHECK(std::memcmp(s1.c_str(), raw_cat.data(), raw_cat_length + 1) == 0);
+
+        // 不扩容情形
+        stl::String s2(raw);
+        s2.reserve(raw_cat_length);
+        auto ptr2 = s2.c_str();
+        s2 += s2;
+        CHECK_EQ(s2.c_str(), ptr2);
+        CHECK_EQ(s2.size(), raw_cat_length);
+        CHECK(s2.size() <= s2.capacity());
+        CHECK(std::memcmp(s2.c_str(), raw_cat.data(), raw_cat_length + 1) == 0);
+    }
+
+    // s += s.c_str()
+    {
+        // 扩容情形
+        stl::String s1(raw);
+        s1 += s1.c_str();
+        CHECK_EQ(s1.size(), raw_cat_length);
+        CHECK(s1.size() <= s1.capacity());
+        CHECK(std::memcmp(s1.c_str(), raw_cat.data(), raw_cat_length + 1) == 0);
+
+        // 不扩容情形
+        stl::String s2(raw);
+        s2.reserve(raw_cat_length);
+        auto ptr2 = s2.c_str();
+        s2 += s2.c_str();
+        CHECK_EQ(s2.c_str(), ptr2);
+        CHECK_EQ(s2.size(), raw_cat_length);
+        CHECK(s2.size() <= s2.capacity());
+        CHECK(std::memcmp(s2.c_str(), raw_cat.data(), raw_cat_length + 1) == 0);
+    }
+
+    // 拼接后 2/3 部分的结果
+    std::vector<char> raw_cat2;
+    std::size_t k = raw_length / 3;
+    std::size_t raw_cat2_length = raw_length + raw_length - k;
+    raw_cat2.resize(raw_cat2_length + 1);
+    std::memcpy(raw_cat2.data(), raw, raw_length);
+    std::memcpy(raw_cat2.data() + raw_length, &raw[k], raw_length - k);
+    raw_cat2[raw_cat2_length] = '\0';
+
+    // s.append(s.c_str() + k)
+    {
+        // 扩容情形
+        stl::String s1(raw);
+        s1.append(s1.c_str() + k);
+        CHECK_EQ(s1.size(), raw_cat2_length);
+        CHECK(s1.size() <= s1.capacity());
+        CHECK(std::memcmp(s1.c_str(), raw_cat2.data(), raw_cat2_length + 1) == 0);
+
+        // 不扩容情形
+        stl::String s2(raw);
+        s2.reserve(raw_cat2_length);
+        auto ptr2 = s2.c_str();
+        s2.append(s2.c_str() + k);
+        CHECK_EQ(s2.c_str(), ptr2);
+        CHECK_EQ(s2.size(), raw_cat2_length);
+        CHECK(s2.size() <= s2.capacity());
+        CHECK(std::memcmp(s2.c_str(), raw_cat2.data(), raw_cat2_length + 1) == 0);
+    }
+
+    // s += (s.c_str() + k)
+    {
+        // 扩容情形
+        stl::String s1(raw);
+        s1 += (s1.c_str() + k);
+        CHECK_EQ(s1.size(), raw_cat2_length);
+        CHECK(s1.size() <= s1.capacity());
+        CHECK(std::memcmp(s1.c_str(), raw_cat2.data(), raw_cat2_length + 1) == 0);
+
+        // 不扩容情形
+        stl::String s2(raw);
+        s2.reserve(raw_cat2_length);
+        auto ptr2 = s2.c_str();
+        s2 += s2.c_str() + k;
+        CHECK_EQ(s2.c_str(), ptr2);
+        CHECK_EQ(s2.size(), raw_cat2_length);
+        CHECK(s2.size() <= s2.capacity());
+        CHECK(std::memcmp(s2.c_str(), raw_cat2.data(), raw_cat2_length + 1) == 0);
+    }
+}
+
+static void test_chain_append()
+{
+    stl::String s("test_");
+    s.append("123")
+        .append(stl::String{"456"})
+        .append("789")
+        .append(stl::String{"abc"})
+        .append("<=>")
+        .append(stl::String{"test"});
+
+    constexpr char test_str[] = "test_123456789abc<=>test";
+
+    CHECK_EQ(s.size(), sizeof(test_str) - 1);
+    CHECK(s.size() <= s.capacity());
+    CHECK(std::memcmp(s.c_str(), test_str, sizeof(test_str)) == 0);
+}
+
 int main()
 {
     // 测试示例
@@ -657,6 +1139,8 @@ int main()
 
     test_std_swap();
 
+    test_push_back();
+
     // 测试容量管理
     test_expansion();
 
@@ -669,6 +1153,38 @@ int main()
     test_shrink_to_fit(kShortRawStr);
     test_shrink_to_fit(kLongRawStr);
     test_shrink_to_fit("");
+
+    // 测试下标访问与修改
+    test_operator_subscript(kShortRawStr);
+    test_operator_subscript(kLongRawStr);
+    test_operator_subscript("");
+
+    test_at(kShortRawStr);
+    test_at(kLongRawStr);
+    test_at("");
+
+    // 测试追加字符串
+    test_append("", "", 0);
+    test_append("", kShortRawStr, kShortRawStrLength);
+    test_append("", kLongRawStr, kLongRawStrLength);
+    test_append(kShortRawStr, "", 0);
+    test_append(kLongRawStr, "", 0);
+    test_append(kShortRawStr, kLongRawStr, kLongRawStrLength);
+    test_append(kLongRawStr, kShortRawStr, kShortRawStrLength);
+
+    test_append_empty_string(kShortRawStr);
+    test_append_empty_string(kLongRawStr);
+
+    test_append_string_with_inner_zero_char();
+
+    test_append_after_reserve("", 0);
+    test_append_after_reserve(kShortRawStr, kShortRawStrLength);
+    test_append_after_reserve(kLongRawStr, kLongRawStrLength);
+
+    test_self_append(kShortRawStr);
+    test_self_append(kLongRawStr);
+
+    test_chain_append();
 
     return mini_test::failure_count();  // 0 = 全绿；CTest 以此判红绿
 }
