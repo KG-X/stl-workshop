@@ -1,6 +1,6 @@
 # STL 容器工坊 · 教学计划
 
-> **版本** v1.1 · 2026-10-27 定稿
+> **版本** v1.2 · 2026-12-01 更新
 > **性质**：活文档——随课程推进持续勾选进度、追加决策记录。
 > **读者**：学员本人 + 辅助 AI。项目骨架建成后，本文将被 `README.md` 与 `AGENTS.md` 引用。
 
@@ -47,6 +47,7 @@
 | D13 | 拷贝赋值策略 | 不用 copy-and-swap：容量足够则复用缓冲区，不足则"先分配后释放"，自赋值显式检查 | swap 会交换 capacity，违背"保留更大容量"策略；先分配后释放同样达成强异常保证 |
 | D14 | 移动语义与被移后状态 | 被移后为空串（`size()==0`、`c_str()` 可用、可析构、可赋值；自移动赋值 no-op）；`capacity()` 不保证（实现细节：移动构造后为 0，移动赋值后为目标旧容量）；移动构造 = 委派默认构造 + swap（一次 1 字节分配，OOM 则 terminate）；移动赋值 = swap + 清空源（零分配）；D13 收敛为拷贝赋值专用 | 零分配窃取缓冲；被移后容量保留是 heap-only（无 SSO）的合理代价，M8 加 SSO 后再评估 |
 | D15 | 容量口径与增长策略 | `capacity()` 返回可容纳字符数（不含 `'\0'`），缓冲字节数 = `capacity()+1`；`size() <= capacity()`；`reserve(n)` 的 n 为字符数、只增不减、精确分配；`push_back` 满时按 `max(2×capacity, size+1)` 几何增长；`shrink_to_fit` 收缩至 `size()`；均先分配后释放，强异常保证；容量上限 `kMaxCapacity = SIZE_MAX-1`，超限抛 `std::length_error` | 让 `'\0'` 彻底成为实现细节，API 与 std::string 同口径；2× 增长实现最简且均摊 O(1) |
+| D16 | 自引用追加策略 | `append` 扩容采用融合式分配：先分配新缓冲，写完前缀与追加段后才释放旧缓冲；`append(const String&)` 按 `size_` 保留内嵌 `'\0'`，`append(const char*)` 按 C 串语义；不做指针归属检测 | 别名安全由释放顺序保证，避免跨对象指针比较和偏移重算；代价是 append 扩容路径不能复用 `reallocate` |
 
 ## 4. 目标目录结构（第 1 课落地）
 
@@ -86,10 +87,12 @@ E:\Code\STL\                  ← 仓库根 = 课程容器
 | M2 | 拷贝语义 | 深拷贝、自赋值安全、强异常保证（容量策略感知的赋值；因容量策略弃用 copy-and-swap）；ASan 亲见浅拷贝 double-free | [x] 2026-11-14 |
 | M3 | 移动语义 | 移动构造/赋值（swap 式窃取）、noexcept、被移后状态（空串，capacity 不保证）、std::move 真相 | [x] 2026-11-20 |
 | M4 | 容量管理 | reserve、2 倍扩容、均摊 O(1)、shrink_to_fit、push_back(char) 增长入口、容量上限溢出防护 | [x] 2026-11-23 |
-| M5 | 访问与修改 | operator[] vs at()、push_back / append / += | [ ] |
+| M5 | 访问与修改 | operator[] vs at()、append / +=、自引用别名、内嵌 '\0' 语义、强异常保证 | [x] 2026-12-01 |
 | M6 | 运算符与 I/O | 成员 vs 非成员、== / < / +、<< / >> 友元 | [ ] |
 | M7 | 迭代器 | begin/end、const 正确性、range-for 原理；为 Vector 铺路 | [ ] |
-| M8 | 进阶（选） | SSO、异常安全等级、与 std::string 对照 | [ ] |
+| M8 | 进阶（选） | SSO、异常安全等级、与 std::string 对照；带长度构造（`String(const char*, std::size_t)`）及内嵌 `'\0'` 测试 | [ ] |
+
+> **M8 补充范围（2026-11-24 记）**：新增 `String(const char* s, std::size_t n)`（按 n 个字符构造，允许内嵌 `'\0'`；前置 `s != nullptr`），以及可选的 `String(std::size_t n, char ch)`；测试用 `size()` + `memcmp`，覆盖内嵌 `'\0'` 的构造、拷贝/移动、`reserve`/`shrink_to_fit`、`append` 与下标读写，并核对 `c_str()` 的 C 串截断语义。现有实现以 `size_` 为长度权威，属纯 API 增量，不改内部存储逻辑。
 
 ### 阶段 C：展望（另行规划）
 
