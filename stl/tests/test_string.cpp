@@ -1,8 +1,10 @@
 // tests/test_string.cpp
-// M1-M5：构造/析构、深拷贝与容量策略感知的赋值、移动语义、容量管理、访问、追加
+// M1-M6：构造/析构、拷贝/移动、容量管理、访问/追加、比较/拼接、I/O
 #include <cstring>
 #include <limits>
+#include <sstream>
 #include <stdexcept>
+#include <string>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -1082,6 +1084,406 @@ static void test_chain_append()
     CHECK(std::memcmp(s.c_str(), test_str, sizeof(test_str)) == 0);
 }
 
+static_assert(std::is_same_v<decltype(std::declval<const stl::String&>().compare(
+                                 std::declval<const stl::String&>())),
+                             int>);
+static_assert(
+    noexcept(std::declval<const stl::String&>().compare(std::declval<const stl::String&>())));
+
+static_assert(
+    std::is_same_v<
+        decltype(std::declval<const stl::String&>() == std::declval<const stl::String&>()), bool>);
+static_assert(noexcept(std::declval<const stl::String&>() == std::declval<const stl::String&>()));
+static_assert(noexcept(std::declval<const stl::String&>() != std::declval<const stl::String&>()));
+static_assert(noexcept(std::declval<const stl::String&>() < std::declval<const stl::String&>()));
+static_assert(noexcept(std::declval<const stl::String&>() <= std::declval<const stl::String&>()));
+static_assert(noexcept(std::declval<const stl::String&>() > std::declval<const stl::String&>()));
+static_assert(noexcept(std::declval<const stl::String&>() >= std::declval<const stl::String&>()));
+
+static_assert(std::is_same_v<decltype(std::declval<const stl::String&>() +
+                                      std::declval<const stl::String&>()),
+                             stl::String>);
+static_assert(!noexcept(std::declval<const stl::String&>() + std::declval<const stl::String&>()));
+
+static_assert(
+    std::is_same_v<decltype(std::declval<std::ostream&>() << std::declval<const stl::String&>()),
+                   std::ostream&>);
+static_assert(!noexcept(std::declval<std::ostream&>() << std::declval<const stl::String&>()));
+static_assert(
+    std::is_same_v<decltype(std::declval<std::istream&>() >> std::declval<stl::String&>()),
+                   std::istream&>);
+static_assert(!noexcept(std::declval<std::istream&>() >> std::declval<stl::String&>()));
+
+// 验证一对字符串的全部六种关系：expected < 0 / == 0 / > 0。
+static void check_relation(const stl::String& lhs, const stl::String& rhs, int expected)
+{
+    const int cmp = lhs.compare(rhs);
+    CHECK_EQ(cmp < 0, expected < 0);
+    CHECK_EQ(cmp == 0, expected == 0);
+    CHECK_EQ(cmp > 0, expected > 0);
+
+    CHECK_EQ(lhs == rhs, expected == 0);
+    CHECK_EQ(lhs != rhs, expected != 0);
+    CHECK_EQ(lhs < rhs, expected < 0);
+    CHECK_EQ(lhs <= rhs, expected <= 0);
+    CHECK_EQ(lhs > rhs, expected > 0);
+    CHECK_EQ(lhs >= rhs, expected >= 0);
+
+    // 反向关系也检查，顺便覆盖两个操作数倒置。
+    CHECK_EQ(rhs == lhs, expected == 0);
+    CHECK_EQ(rhs != lhs, expected != 0);
+    CHECK_EQ(rhs < lhs, expected > 0);
+    CHECK_EQ(rhs <= lhs, expected >= 0);
+    CHECK_EQ(rhs > lhs, expected < 0);
+    CHECK_EQ(rhs >= lhs, expected <= 0);
+}
+
+static void test_compare()
+{
+    stl::String a("abc");
+    stl::String b("abd");
+    stl::String prefix("ab");
+    stl::String same("abc");
+    stl::String empty;
+
+    CHECK_EQ(a.compare(same), 0);
+    CHECK_EQ(a.compare(a), 0);
+    CHECK(a.compare(b) < 0);
+    CHECK(b.compare(a) > 0);
+    CHECK(prefix.compare(a) < 0);
+    CHECK(a.compare(prefix) > 0);
+    CHECK_EQ(empty.compare(empty), 0);
+    CHECK(empty.compare(a) < 0);
+    CHECK(a.compare(empty) > 0);
+
+    // C 字符串通过隐式 String 转换参与比较。
+    CHECK_EQ(a.compare("abc"), 0);
+    CHECK(a.compare("abd") < 0);
+    CHECK(a.compare("abb") > 0);
+    CHECK(a.compare("ab") > 0);
+    CHECK(a.compare("abcd") < 0);
+    CHECK_EQ(empty.compare(""), 0);
+
+    // 内嵌 '\0' 参与比较。
+    stl::String z1("a");
+    z1.push_back('\0');
+    z1.push_back('b');
+    stl::String z2 = z1;
+    stl::String z3("a");
+    z3.push_back('\0');
+    z3.push_back('c');
+    stl::String plain("a");
+
+    CHECK_EQ(z1.compare(z2), 0);
+    CHECK(z1.compare(z3) < 0);
+    CHECK(z3.compare(z1) > 0);
+    CHECK(plain.compare(z1) < 0);
+    CHECK(z1.compare(plain) > 0);
+    CHECK(z1.compare("a") > 0);
+    CHECK(z1.compare("ab") < 0);
+
+    // compare 不应修改操作数。
+    CHECK(a == "abc");
+    CHECK_EQ(a.size(), 3U);
+}
+
+static void test_relational_operators()
+{
+    stl::String a("abc");
+    stl::String b("abd");
+    stl::String prefix("ab");
+    stl::String longer("abcd");
+    stl::String same("abc");
+    stl::String empty;
+
+    check_relation(a, same, 0);
+    check_relation(a, b, -1);
+    check_relation(prefix, a, -1);
+    check_relation(a, longer, -1);
+    check_relation(empty, empty, 0);
+    check_relation(empty, a, -1);
+    check_relation(a, empty, 1);
+
+    // 自身关系。
+    CHECK(a == a);
+    CHECK(!(a != a));
+    CHECK(!(a < a));
+    CHECK(a <= a);
+    CHECK(!(a > a));
+    CHECK(a >= a);
+
+    // C 字符串在左右两侧都要能工作。
+    CHECK(a == "abc");
+    CHECK("abc" == a);
+    CHECK(!(a != "abc"));
+    CHECK(!("abc" != a));
+    CHECK(a != "abd");
+    CHECK("abd" != a);
+    CHECK(a < "abd");
+    CHECK("abb" < a);
+    CHECK(a <= "abc");
+    CHECK("abc" <= a);
+    CHECK(b > "abc");
+    CHECK("abd" > a);
+    CHECK(a >= "abc");
+    CHECK("abc" >= a);
+
+    CHECK(empty == "");
+    CHECK("" == empty);
+    CHECK(!(empty != ""));
+    CHECK(empty < "a");
+    CHECK("a" > empty);
+    CHECK(empty <= "a");
+    CHECK("a" >= empty);
+
+    // 内嵌 '\0'：大小和字节都必须参与比较。
+    stl::String z1("a");
+    z1.push_back('\0');
+    z1.push_back('b');
+    stl::String z2 = z1;
+    stl::String z3("a");
+    z3.push_back('\0');
+    z3.push_back('c');
+    stl::String plain("a");
+
+    check_relation(z1, z2, 0);
+    check_relation(z1, z3, -1);
+    check_relation(z3, z1, 1);
+    check_relation(plain, z1, -1);
+    check_relation(z1, plain, 1);
+
+    CHECK(z1 == z2);
+    CHECK(z1 != z3);
+    CHECK(plain < z1);
+    CHECK(z1 > plain);
+
+    CHECK(z1 != "a");
+    CHECK(!(z1 == "a"));
+    CHECK("a" != z1);
+    CHECK("a" < z1);
+    CHECK(z1 > "a");
+    CHECK(z1 < "ab");
+    CHECK("ab" > z1);
+    CHECK(z1 <= "ab");
+    CHECK("ab" >= z1);
+}
+
+static void test_operator_plus()
+{
+    stl::String a("abc");
+    stl::String b("def");
+    stl::String empty;
+
+    stl::String c = a + b;
+    CHECK_EQ(c.size(), 6U);
+    CHECK(c == "abcdef");
+    CHECK(a == "abc");
+    CHECK(b == "def");
+
+    CHECK((a + empty) == a);
+    CHECK((empty + a) == a);
+    CHECK((empty + empty).empty());
+    CHECK((empty + "x") == "x");
+    CHECK(("x" + empty) == "x");
+
+    CHECK((a + "def") == "abcdef");
+    CHECK(("abc" + b) == "abcdef");
+
+    stl::String self = a + a;
+    CHECK(self == "abcabc");
+    CHECK(a == "abc");
+
+    stl::String chain = a + b + a;
+    CHECK(chain == "abcdefabc");
+
+    stl::String moved_src("abc");
+    stl::String moved = std::move(moved_src) + b;
+    CHECK(moved == "abcdef");
+    CHECK(moved_src.empty());
+
+    // C 字符串中的内嵌 '\0' 按 C 串语义截断。
+    stl::String cstr = stl::String("x") + "a\0b";
+    CHECK_EQ(cstr.size(), 2U);
+    CHECK(cstr == "xa");
+
+    // String 中的内嵌 '\0' 按 size_ 完整保留。
+    stl::String lhs("a");
+    lhs.push_back('\0');
+    lhs.push_back('b');
+    stl::String rhs("c");
+    rhs.push_back('\0');
+    rhs.push_back('d');
+
+    stl::String combined = lhs + rhs;
+    const char expected_combined[] = {'a', '\0', 'b', 'c', '\0', 'd', '\0'};
+    CHECK_EQ(combined.size(), 6U);
+    CHECK(std::memcmp(combined.c_str(), expected_combined, sizeof(expected_combined)) == 0);
+    CHECK_EQ(lhs.size(), 3U);
+    CHECK(std::memcmp(lhs.c_str(), "a\0b", 4U) == 0);
+    CHECK_EQ(rhs.size(), 3U);
+    CHECK(std::memcmp(rhs.c_str(), "c\0d", 4U) == 0);
+
+    stl::String doubled = lhs + lhs;
+    const char expected_doubled[] = {'a', '\0', 'b', 'a', '\0', 'b', '\0'};
+    CHECK_EQ(doubled.size(), 6U);
+    CHECK(std::memcmp(doubled.c_str(), expected_doubled, sizeof(expected_doubled)) == 0);
+    CHECK_EQ(lhs.size(), 3U);
+}
+
+static void test_operator_output()
+{
+    stl::String s("abc");
+    std::ostringstream os;
+    CHECK(&(os << s) == &os);
+    const std::string out = os.str();
+    CHECK_EQ(out.size(), s.size());
+    CHECK(std::memcmp(out.data(), "abc", 3U) == 0);
+
+    stl::String empty;
+    std::ostringstream os_empty;
+    os_empty << empty;
+    CHECK(os_empty.str().empty());
+
+    stl::String t("a");
+    t.push_back('\0');
+    t.push_back('b');
+    std::ostringstream os_inner;
+    os_inner << t;
+    const std::string out_inner = os_inner.str();
+    CHECK_EQ(out_inner.size(), t.size());
+    CHECK(std::memcmp(out_inner.data(), t.c_str(), t.size()) == 0);
+
+    std::ostringstream os_chain;
+    os_chain << s << t;
+    const std::string out_chain = os_chain.str();
+    const char expected_chain[] = {'a', 'b', 'c', 'a', '\0', 'b'};
+    CHECK_EQ(out_chain.size(), sizeof(expected_chain));
+    CHECK(std::memcmp(out_chain.data(), expected_chain, sizeof(expected_chain)) == 0);
+}
+
+static void test_operator_input()
+{
+    std::istringstream is("  abc  def");
+    stl::String a("old");
+    stl::String b("old2");
+
+    CHECK(&(is >> a) == &is);
+    CHECK(a == "abc");
+    CHECK_EQ(a.size(), 3U);
+    CHECK_EQ(is.peek(), ' ');  // 分隔符未被消费
+
+    is >> b;
+    CHECK(b == "def");
+    CHECK(!is.fail());  // 读到 token 后遇 EOF，只置 eofbit
+    CHECK(is.eof());
+
+    std::istringstream is_tabs("\t\nabc\tdef");
+    stl::String ta("old");
+    stl::String tb("old");
+    is_tabs >> ta >> tb;
+    CHECK(ta == "abc");
+    CHECK(tb == "def");
+    CHECK(!is_tabs.fail());
+
+    std::istringstream is_space("abc   ");
+    stl::String space_target("old");
+    is_space >> space_target;
+    CHECK(space_target == "abc");
+    CHECK(!is_space.fail());
+    CHECK(!is_space.eof());
+    CHECK_EQ(is_space.peek(), ' ');
+
+    std::istringstream is_eof("abc");
+    stl::String eof_target("old");
+    is_eof >> eof_target;
+    CHECK(eof_target == "abc");
+    CHECK(!is_eof.fail());
+    CHECK(is_eof.eof());
+}
+
+static void test_operator_input_failure()
+{
+    // 空输入：无 token，目标保持原值。
+    std::istringstream empty("");
+    stl::String s("old");
+    empty >> s;
+    CHECK(empty.fail());
+    CHECK(s == "old");
+
+    // 只有空白：仍无 token。
+    std::istringstream spaces(" \t\n");
+    stl::String t("old");
+    spaces >> t;
+    CHECK(spaces.fail());
+    CHECK(t == "old");
+
+    // 第二个 token 缺失：第一个替换成功，第二个目标不变。
+    std::istringstream trailing("abc   ");
+    stl::String a("oldA");
+    stl::String b("oldB");
+    trailing >> a;
+    CHECK(a == "abc");
+    trailing >> b;
+    CHECK(trailing.fail());
+    CHECK(b == "oldB");
+
+    // noskipws：前导空白不被跳过，无 token。
+    std::istringstream no_skip("  abc");
+    no_skip >> std::noskipws;
+    stl::String n("old");
+    no_skip >> n;
+    CHECK(no_skip.fail());
+    CHECK(n == "old");
+
+    // 预置 failbit：sentry 失败，目标不变。
+    std::istringstream pre("abc");
+    pre.setstate(std::ios_base::failbit);
+    stl::String p("old");
+    pre >> p;
+    CHECK(pre.fail());
+    CHECK(p == "old");
+
+    // 预置 badbit：目标不变，badbit 保留。
+    std::istringstream bad("abc");
+    bad.setstate(std::ios_base::badbit);
+    stl::String bt("old");
+    bad >> bt;
+    CHECK(bad.bad());
+    CHECK(bt == "old");
+
+    // 失败时目标即使含内嵌 '\0' 也保持原值。
+    stl::String z("x");
+    z.push_back('\0');
+    z.push_back('y');
+    std::istringstream empty_for_z("");
+    empty_for_z >> z;
+    CHECK(empty_for_z.fail());
+    CHECK_EQ(z.size(), 3U);
+    CHECK(std::memcmp(z.c_str(), "x\0y", 4U) == 0);
+}
+
+static void test_operator_input_inner_zero()
+{
+    const std::string raw("a\0b", 3);
+    std::istringstream is(raw);
+    stl::String s("old");
+    is >> s;
+    CHECK(!is.fail());
+    CHECK(is.eof());
+    CHECK_EQ(s.size(), raw.size());
+    CHECK(std::memcmp(s.c_str(), raw.data(), raw.size()) == 0);
+
+    const std::string raw_with_space("a\0b ", 4);
+    std::istringstream is_space(raw_with_space);
+    stl::String t("old");
+    is_space >> t;
+    CHECK(!is_space.fail());
+    CHECK(!is_space.eof());
+    CHECK_EQ(t.size(), 3U);
+    CHECK(std::memcmp(t.c_str(), raw_with_space.data(), 3U) == 0);
+    CHECK_EQ(is_space.peek(), ' ');
+}
+
 int main()
 {
     // 测试示例
@@ -1185,6 +1587,17 @@ int main()
     test_self_append(kLongRawStr);
 
     test_chain_append();
+
+    // 测试比较、拼接
+    test_compare();
+    test_relational_operators();
+    test_operator_plus();
+
+    // 测试流 I/O
+    test_operator_output();
+    test_operator_input();
+    test_operator_input_failure();
+    test_operator_input_inner_zero();
 
     return mini_test::failure_count();  // 0 = 全绿；CTest 以此判红绿
 }
