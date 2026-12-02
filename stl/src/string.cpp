@@ -3,7 +3,11 @@
 #include <algorithm>
 #include <cstring>
 #include <limits>
+#include <locale>
 #include <stdexcept>
+
+#include <istream>
+#include <ostream>
 
 namespace stl {
 
@@ -207,6 +211,22 @@ void String::push_back(char ch)
     data_[size_] = '\0';
 }
 
+int String::compare(const String& other) const noexcept
+{
+    // 比较前缀
+    int res = memcmp(data_, other.data_, std::min(size_, other.size_));
+
+    if (res != 0)
+        return res;
+
+    if (size_ < other.size_)
+        return -1;
+    else if (size_ == other.size_)
+        return 0;
+    else
+        return 1;
+}
+
 void String::reallocate(std::size_t new_capacity)
 {
     if (new_capacity > kMaxCapacity)
@@ -251,6 +271,68 @@ void String::append_impl(const char* src, std::size_t n)
         size_ = new_size;
         capacity_ = new_capacity;
     }
+}
+
+bool operator==(const String& lhs, const String& rhs) noexcept
+{
+    if (lhs.size() != rhs.size())
+        return false;
+
+    return (std::memcmp(lhs.c_str(), rhs.c_str(), lhs.size()) == 0);
+}
+
+String operator+(String lhs, const String& rhs)
+{
+    lhs += rhs;
+    return lhs;  // 返回右值，触发移动
+}
+
+std::ostream& operator<<(std::ostream& os, const String& s)
+{
+    return os.write(s.c_str(), static_cast<std::streamsize>(s.size()));
+}
+
+std::istream& operator>>(std::istream& is, String& s)
+{
+    // 1. 构造 std::istream::sentry；失败直接返回 is（目标不变）
+    std::istream::sentry sentry(is);
+    if (!sentry)
+        return is;
+
+    // 2. 准备空的临时字符串
+    String tmp;
+
+    // 3. 循环：peek 看下一个字符
+    //    - EOF：退出
+    //    - 空白：退出，且不消费这个分隔符
+    //    - 非空白：get 取出，push_back 到 tmp
+    for (;;) {
+        std::char_traits<char>::int_type peek_res = is.peek();
+        if (peek_res == std::char_traits<char>::eof()) {
+            break;
+        }
+        // sentry 用的是流的 locale，这里也须保持一致
+        else if (std::isspace(static_cast<char>(peek_res), is.getloc())) {
+            break;
+        }
+        else {
+            char c;
+            is.get(c);
+            if (is.fail())  // failbit 或 badbit：c 不可信，不 push
+                break;
+            tmp.push_back(c);
+        }
+    }
+
+    // 4. 根据提取状态处理结果
+    if (!is.bad()) {
+        if (tmp.empty())                          // tmp.empty() 说明无 token
+            is.setstate(std::ios_base::failbit);  // 规定要置 failbit
+        else if (!is.fail())                      // !is.fail() 说明成功读取所有，否则是读一半失败
+            s.swap(tmp);                          // 成功才替换
+    }
+
+    return is;
 }
 
 }  // namespace stl

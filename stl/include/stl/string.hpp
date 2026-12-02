@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <iosfwd>
 
 namespace stl {
 
@@ -61,10 +62,14 @@ public:
     String& append(const char* str);  // [str, '\0')，str != nullptr
     String& append(const String& other);
 
-    inline String& operator+=(const char* str) { return append(str); }
-    inline String& operator+=(const String& other) { return append(other); }
+    String& operator+=(const char* str) { return append(str); }
+    String& operator+=(const String& other) { return append(other); }
 
     void push_back(char ch);
+
+    // 三路字典序比较
+    // 返回值：*this 小于 other 返回 < 0，相等返回 0，大于返回 > 0。
+    [[nodiscard]] int compare(const String& other) const noexcept;
 
 private:
     // 精确重分配：缓冲 new_capacity + 1 字节，拷贝 size_ + 1 字节（含 '\0'）；
@@ -80,5 +85,60 @@ private:
     std::size_t size_;      // 字符串长度（不含 '\0'）
     std::size_t capacity_;  // 可容纳字符数（不含 '\0'）；缓冲字节数 = capacity_ + 1
 };
+
+// ---- 比较运算符 ----
+// 全部非成员：让 "abc" == s 与 s == "abc" 都能通过隐式转换工作。
+// 只提供 String/String 重载；C 字符串实参会构造临时 String（M6 接受这次分配）。
+// String/String 比较不分配，可标 noexcept；字面量转换发生在进入函数前，可能抛。
+[[nodiscard]] bool operator==(const String& lhs, const String& rhs) noexcept;
+
+[[nodiscard]] inline bool operator!=(const String& lhs, const String& rhs) noexcept
+{
+    return !(lhs == rhs);
+}
+
+[[nodiscard]] inline bool operator<(const String& lhs, const String& rhs) noexcept
+{
+    return lhs.compare(rhs) < 0;
+}
+
+[[nodiscard]] inline bool operator<=(const String& lhs, const String& rhs) noexcept
+{
+    return lhs.compare(rhs) <= 0;
+}
+
+[[nodiscard]] inline bool operator>(const String& lhs, const String& rhs) noexcept
+{
+    return lhs.compare(rhs) > 0;
+}
+
+[[nodiscard]] inline bool operator>=(const String& lhs, const String& rhs) noexcept
+{
+    return lhs.compare(rhs) >= 0;
+}
+
+// ---- 拼接 ----
+// 非成员；lhs 按值接收：左值复制、右值移动，a + b + c 链式时中间结果可移动。
+// s + s 会复制 lhs，rhs 指向原对象，结果是内容翻倍，两个原对象不变。
+// 只提供 String/String；C 字符串通过隐式转换（可能多一次临时分配）。
+// 不标 noexcept：复制和 append 都可能分配；失败时原操作数不变（强保证）。
+[[nodiscard]] String operator+(String lhs, const String& rhs);
+
+// ---- 输出 ----
+// 非成员，不 friend。
+// M6 只写字节：写出恰好 size() 个字符，不写结尾 '\0'；内嵌 '\0' 原样输出。
+// 不构造 ostream::sentry，不支持 width/fill 填充；写失败由 os.write 置流状态。
+// 返回 os，支持 os << a << b；不标 noexcept。
+std::ostream& operator<<(std::ostream& os, const String& s);
+
+// ---- 输入 ----
+// 非成员，不 friend。
+// 用 istream::sentry 跳过前导空白并检查流状态；空白分隔符不消费，保证 is >> a >> b 正确。
+// 先读入临时 String，成功后才替换目标：成功是覆盖，不是追加。
+// 无 token：置 failbit，目标保持原值；读到字符后遇 EOF：置 eofbit，目标更新。
+// 分配失败 / badbit：目标不变；流可能已消费字符，不回滚（强目标保证）。
+// 内嵌 '\0' 是普通字符，不是空白；M6 不支持 width 限制。
+// 返回 is，支持 is >> a >> b；不标 noexcept。
+std::istream& operator>>(std::istream& is, String& s);
 
 }  // namespace stl
