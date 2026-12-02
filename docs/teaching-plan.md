@@ -1,6 +1,6 @@
 # STL 容器工坊 · 教学计划
 
-> **版本** v1.2 · 2026-12-01 更新
+> **版本** v1.3 · 2026-12-02 更新
 > **性质**：活文档——随课程推进持续勾选进度、追加决策记录。
 > **读者**：学员本人 + 辅助 AI。项目骨架建成后，本文将被 `README.md` 与 `AGENTS.md` 引用。
 
@@ -88,9 +88,11 @@ E:\Code\STL\                  ← 仓库根 = 课程容器
 | M3 | 移动语义 | 移动构造/赋值（swap 式窃取）、noexcept、被移后状态（空串，capacity 不保证）、std::move 真相 | [x] 2026-11-20 |
 | M4 | 容量管理 | reserve、2 倍扩容、均摊 O(1)、shrink_to_fit、push_back(char) 增长入口、容量上限溢出防护 | [x] 2026-11-23 |
 | M5 | 访问与修改 | operator[] vs at()、append / +=、自引用别名、内嵌 '\0' 语义、强异常保证 | [x] 2026-12-01 |
-| M6 | 运算符与 I/O | 成员 vs 非成员、== / < / +、<< / >> 友元 | [ ] |
+| M6 | 运算符与 I/O | compare、六个非成员关系运算符、按值 operator+、非成员 << / >>（无 friend、无 width/fill、输入强目标保证） | [x] 2026-12-02 |
 | M7 | 迭代器 | begin/end、const 正确性、range-for 原理；为 Vector 铺路 | [ ] |
 | M8 | 进阶（选） | SSO、异常安全等级、与 std::string 对照；带长度构造（`String(const char*, std::size_t)`）及内嵌 `'\0'` 测试 | [ ] |
+
+> **M6 范围裁剪（2026-12-02 记）**：比较与 I/O 全部非成员、不用 friend；`operator<<` 只写字节，不实现 width/fill；`operator>>` 不实现 width，无 token 时目标不变（强于 std），读取失败不回滚流；`operator+` 按值接收左操作数并在成功路径返回局部对象。
 
 > **M8 补充范围（2026-11-24 记）**：新增 `String(const char* s, std::size_t n)`（按 n 个字符构造，允许内嵌 `'\0'`；前置 `s != nullptr`），以及可选的 `String(std::size_t n, char ch)`；测试用 `size()` + `memcmp`，覆盖内嵌 `'\0'` 的构造、拷贝/移动、`reserve`/`shrink_to_fit`、`append` 与下标读写，并核对 `c_str()` 的 C 串截断语义。现有实现以 `size_` 为长度权威，属纯 API 增量，不改内部存储逻辑。
 
