@@ -1,6 +1,9 @@
 // tests/test_string.cpp
-// M1-M6：构造/析构、拷贝/移动、容量管理、访问/追加、比较/拼接、I/O
+// M1-M7：构造/析构、拷贝/移动、容量管理、访问/追加、比较/拼接、I/O、迭代器
+#include <algorithm>
+#include <cstddef>
 #include <cstring>
+#include <iterator>
 #include <limits>
 #include <sstream>
 #include <stdexcept>
@@ -19,6 +22,13 @@ constexpr unsigned kShortRawStrLength = sizeof(kShortRawStr) - 1;
 constexpr char kLongRawStr[] =
     "Life is like the ocean; only those with a strong will can reach the other shore.";
 constexpr unsigned kLongRawStrLength = sizeof(kLongRawStr) - 1;
+
+static void check_bytes(const std::vector<char>& actual, const std::vector<char>& expected)
+{
+    CHECK_EQ(actual.size(), expected.size());
+    if (actual.size() == expected.size() && !expected.empty())
+        CHECK(std::memcmp(actual.data(), expected.data(), expected.size()) == 0);
+}
 
 // 示例用例 1：默认构造应得到空串，且 c_str() 可用
 static void test_default_constructed_is_empty()
@@ -491,6 +501,54 @@ static void test_push_back()
     }
 }
 
+static void test_pop_back()
+{
+    stl::String s("abc");
+    const std::size_t capacity = s.capacity();
+
+    s.pop_back();
+    CHECK_EQ(s.size(), 2U);
+    CHECK(s == "ab");
+    CHECK_EQ(s.capacity(), capacity);
+    CHECK_EQ(s.data()[s.size()], '\0');
+    CHECK_EQ(s.back(), 'b');
+    CHECK_EQ(s.end() - s.begin(), static_cast<std::ptrdiff_t>(s.size()));
+
+    s.pop_back();
+    s.pop_back();
+    CHECK(s.empty());
+    CHECK(s.begin() == s.end());
+    CHECK_EQ(s.data()[0], '\0');
+    CHECK_EQ(s.capacity(), capacity);
+
+    stl::String one("x");
+    one.pop_back();
+    CHECK(one.empty());
+    CHECK_EQ(one.data()[0], '\0');
+
+    stl::String z("a");
+    z.push_back('\0');
+    z.push_back('b');
+    z.pop_back();
+    CHECK_EQ(z.size(), 2U);
+    CHECK(std::memcmp(z.c_str(), "a\0", 3U) == 0);
+    z.pop_back();
+    CHECK_EQ(z.size(), 1U);
+    CHECK(z == "a");
+
+    z.push_back('!');
+    CHECK(z == "a!");
+
+    stl::String long_s(kLongRawStr);
+    const std::size_t long_capacity = long_s.capacity();
+    long_s.pop_back();
+    CHECK_EQ(long_s.size(), static_cast<std::size_t>(kLongRawStrLength - 1));
+    CHECK_EQ(long_s.capacity(), long_capacity);
+    CHECK(std::memcmp(long_s.c_str(), kLongRawStr, kLongRawStrLength - 1) == 0);
+    CHECK_EQ(long_s.c_str()[long_s.size()], '\0');
+    CHECK_EQ(long_s.back(), kLongRawStr[kLongRawStrLength - 2]);
+}
+
 static void test_expansion()
 {
     constexpr int n = 10000;
@@ -680,7 +738,7 @@ static void test_at(const char* raw)
 
     bool threw = false;
     try {
-        c_s.at(size);
+        (void)c_s.at(size);
     }
     catch (const std::out_of_range&) {
         threw = true;
@@ -692,7 +750,7 @@ static void test_at(const char* raw)
 
     threw = false;
     try {
-        c_s.at(size + 1);
+        (void)c_s.at(size + 1);
     }
     catch (const std::out_of_range&) {
         threw = true;
@@ -719,7 +777,7 @@ static void test_at(const char* raw)
 
     threw = false;
     try {
-        s.at(size);
+        (void)s.at(size);
     }
     catch (const std::out_of_range&) {
         threw = true;
@@ -731,7 +789,7 @@ static void test_at(const char* raw)
 
     threw = false;
     try {
-        s.at(size + 1);
+        (void)s.at(size + 1);
     }
     catch (const std::out_of_range&) {
         threw = true;
@@ -1484,6 +1542,291 @@ static void test_operator_input_inner_zero()
     CHECK_EQ(is_space.peek(), ' ');
 }
 
+static_assert(std::is_same_v<stl::String::value_type, char>);
+static_assert(std::is_same_v<stl::String::size_type, std::size_t>);
+static_assert(std::is_same_v<stl::String::difference_type, std::ptrdiff_t>);
+static_assert(std::is_same_v<stl::String::reference, char&>);
+static_assert(std::is_same_v<stl::String::const_reference, const char&>);
+static_assert(std::is_same_v<stl::String::pointer, char*>);
+static_assert(std::is_same_v<stl::String::const_pointer, const char*>);
+static_assert(std::is_same_v<stl::String::iterator, char*>);
+static_assert(std::is_same_v<stl::String::const_iterator, const char*>);
+static_assert(std::is_same_v<stl::String::reverse_iterator, std::reverse_iterator<char*>>);
+static_assert(
+    std::is_same_v<stl::String::const_reverse_iterator, std::reverse_iterator<const char*>>);
+
+static_assert(std::is_convertible_v<stl::String::iterator, stl::String::const_iterator>);
+static_assert(!std::is_convertible_v<stl::String::const_iterator, stl::String::iterator>);
+
+static_assert(std::is_same_v<std::iterator_traits<stl::String::iterator>::iterator_category,
+                             std::random_access_iterator_tag>);
+static_assert(std::is_same_v<std::iterator_traits<stl::String::iterator>::value_type, char>);
+static_assert(
+    std::is_same_v<std::iterator_traits<stl::String::iterator>::difference_type, std::ptrdiff_t>);
+
+static_assert(
+    std::is_same_v<decltype(std::declval<stl::String&>().begin()), stl::String::iterator>);
+static_assert(std::is_same_v<decltype(std::declval<const stl::String&>().begin()),
+                             stl::String::const_iterator>);
+static_assert(
+    std::is_same_v<decltype(std::declval<stl::String&>().cbegin()), stl::String::const_iterator>);
+static_assert(
+    std::is_same_v<decltype(std::declval<stl::String&>().rbegin()), stl::String::reverse_iterator>);
+static_assert(std::is_same_v<decltype(std::declval<const stl::String&>().rbegin()),
+                             stl::String::const_reverse_iterator>);
+static_assert(std::is_same_v<decltype(std::declval<stl::String&>().data()), char*>);
+static_assert(std::is_same_v<decltype(std::declval<const stl::String&>().data()), const char*>);
+static_assert(std::is_same_v<decltype(std::declval<stl::String&>().front()), char&>);
+static_assert(std::is_same_v<decltype(std::declval<const stl::String&>().front()), const char&>);
+static_assert(std::is_same_v<decltype(std::declval<stl::String&>().back()), char&>);
+static_assert(std::is_same_v<decltype(std::declval<const stl::String&>().back()), const char&>);
+
+static_assert(noexcept(std::declval<stl::String&>().begin()));
+static_assert(noexcept(std::declval<const stl::String&>().begin()));
+static_assert(noexcept(std::declval<stl::String&>().end()));
+static_assert(noexcept(std::declval<const stl::String&>().end()));
+static_assert(noexcept(std::declval<stl::String&>().rbegin()));
+static_assert(noexcept(std::declval<const stl::String&>().rbegin()));
+static_assert(noexcept(std::declval<stl::String&>().rend()));
+static_assert(noexcept(std::declval<const stl::String&>().rend()));
+static_assert(noexcept(std::declval<stl::String&>().data()));
+static_assert(noexcept(std::declval<const stl::String&>().data()));
+static_assert(noexcept(std::declval<stl::String&>().front()));
+static_assert(noexcept(std::declval<stl::String&>().back()));
+static_assert(noexcept(std::declval<stl::String&>().pop_back()));
+
+static void test_iterator_roundtrip(const char* raw)
+{
+    stl::String s(raw);
+
+    CHECK_EQ(s.begin(), s.data());
+    CHECK_EQ(s.end(), s.data() + s.size());
+    CHECK_EQ(s.end() - s.begin(), static_cast<std::ptrdiff_t>(s.size()));
+    CHECK(std::equal(s.begin(), s.end(), raw));
+
+    for (std::size_t i = 0; i < s.size(); ++i) {
+        CHECK_EQ(*(s.rbegin() + static_cast<std::ptrdiff_t>(i)), raw[s.size() - 1 - i]);
+    }
+    CHECK_EQ(*s.rbegin(), raw[s.size() - 1]);
+    CHECK_EQ(*(s.end() - 1), raw[s.size() - 1]);
+}
+
+static void test_iterator_forward()
+{
+    stl::String s("abc");
+
+    CHECK_EQ(s.begin(), s.data());
+    CHECK_EQ(s.end(), s.data() + s.size());
+    CHECK_EQ(s.end(), s.c_str() + s.size());
+    CHECK_EQ(s.begin() + 1, s.data() + 1);
+    CHECK_EQ(s.begin()[1], 'b');
+    CHECK_EQ(*(s.end() - 1), 'c');
+    CHECK_EQ(s.end() - s.begin(), static_cast<std::ptrdiff_t>(s.size()));
+    CHECK_EQ(std::distance(s.begin(), s.end()), static_cast<std::ptrdiff_t>(s.size()));
+    CHECK(s.begin() < s.end());
+    CHECK(s.begin() != s.end());
+
+    CHECK_EQ(s.cbegin(), s.begin());
+    CHECK_EQ(s.cend(), s.end());
+
+    const stl::String& cs = s;
+    CHECK_EQ(cs.begin(), s.c_str());
+    CHECK_EQ(cs.end(), s.c_str() + s.size());
+    CHECK_EQ(cs.cbegin(), cs.begin());
+    CHECK_EQ(cs.cend(), cs.end());
+
+    stl::String empty;
+    CHECK(empty.begin() == empty.end());
+    CHECK(empty.cbegin() == empty.cend());
+    CHECK(empty.rbegin() == empty.rend());
+    CHECK(empty.crbegin() == empty.crend());
+    CHECK_EQ(empty.end() - empty.begin(), 0);
+    CHECK_EQ(std::distance(empty.begin(), empty.end()), 0);
+    CHECK_EQ(empty.data()[0], '\0');
+    CHECK_EQ(empty.data(), empty.begin());
+}
+
+static void test_range_for()
+{
+    stl::String s("abc");
+    for (char& c : s) {
+        c = static_cast<char>(c - 'a' + 'A');
+    }
+    CHECK(s == "ABC");
+
+    const stl::String& cs = s;
+    std::size_t count = 0;
+    for (const char& c : cs) {
+        CHECK(c >= 'A' && c <= 'C');
+        ++count;
+    }
+    CHECK_EQ(count, 3U);
+
+    count = 0;
+    for (char c : s) {
+        (void)c;
+        ++count;
+    }
+    CHECK_EQ(count, 3U);
+
+    stl::String empty;
+    count = 0;
+    for (char c : empty) {
+        (void)c;
+        ++count;
+    }
+    CHECK_EQ(count, 0U);
+}
+
+static void test_iterator_reverse()
+{
+    stl::String s("abc");
+
+    CHECK_EQ(*s.rbegin(), 'c');
+    CHECK_EQ(*(s.rbegin() + 1), 'b');
+    CHECK_EQ(s.rbegin().base(), s.end());
+    CHECK_EQ(s.rend().base(), s.begin());
+    CHECK_EQ(std::distance(s.rbegin(), s.rend()), static_cast<std::ptrdiff_t>(s.size()));
+
+    const std::vector<char> reversed(s.rbegin(), s.rend());
+    check_bytes(reversed, {'c', 'b', 'a'});
+
+    std::vector<char> looped;
+    for (auto it = s.rbegin(); it != s.rend(); ++it) {
+        looped.push_back(*it);
+    }
+    check_bytes(looped, {'c', 'b', 'a'});
+
+    const stl::String& cs = s;
+    CHECK_EQ(*cs.rbegin(), 'c');
+    CHECK_EQ(cs.crbegin(), cs.rbegin());
+    CHECK_EQ(cs.crend(), cs.rend());
+
+    stl::String empty;
+    CHECK(empty.rbegin() == empty.rend());
+    CHECK(empty.crbegin() == empty.crend());
+
+    stl::String z("a");
+    z.push_back('\0');
+    z.push_back('b');
+    const std::vector<char> zr(z.rbegin(), z.rend());
+    check_bytes(zr, {'b', '\0', 'a'});
+}
+
+static void test_std_iterator_helpers()
+{
+    stl::String s("abc");
+
+    CHECK_EQ(std::begin(s), s.begin());
+    CHECK_EQ(std::end(s), s.end());
+    CHECK_EQ(std::cbegin(s), s.cbegin());
+    CHECK_EQ(std::cend(s), s.cend());
+    CHECK_EQ(std::rbegin(s), s.rbegin());
+    CHECK_EQ(std::rend(s), s.rend());
+    CHECK_EQ(std::crbegin(s), s.crbegin());
+    CHECK_EQ(std::crend(s), s.crend());
+    CHECK_EQ(std::size(s), s.size());
+    CHECK_EQ(std::data(s), s.data());
+    CHECK(!std::empty(s));
+    CHECK(std::empty(stl::String{}));
+
+    const stl::String& cs = s;
+    CHECK_EQ(std::begin(cs), cs.begin());
+    CHECK_EQ(std::end(cs), cs.end());
+    CHECK_EQ(std::cbegin(cs), cs.cbegin());
+    CHECK_EQ(std::cend(cs), cs.cend());
+    CHECK_EQ(std::rbegin(cs), cs.rbegin());
+    CHECK_EQ(std::crbegin(cs), cs.crbegin());
+    CHECK_EQ(std::data(cs), cs.data());
+    CHECK_EQ(std::size(cs), cs.size());
+}
+
+static void test_iterator_algorithms()
+{
+    stl::String s("cba");
+
+    std::sort(s.begin(), s.end());
+    CHECK(s == "abc");
+
+    std::reverse(s.begin(), s.end());
+    CHECK(s == "cba");
+
+    auto it = std::find(s.begin(), s.end(), 'b');
+    CHECK(it != s.end());
+    CHECK_EQ(*it, 'b');
+    CHECK_EQ(it - s.begin(), static_cast<std::ptrdiff_t>(1));
+    CHECK_EQ(std::distance(s.begin(), s.end()), static_cast<std::ptrdiff_t>(s.size()));
+
+    std::vector<char> copied(s.size());
+    std::copy(s.begin(), s.end(), copied.begin());
+    CHECK(std::memcmp(copied.data(), s.c_str(), s.size()) == 0);
+
+    std::vector<char> reversed;
+    std::reverse_copy(s.begin(), s.end(), std::back_inserter(reversed));
+    CHECK_EQ(reversed.size(), 3U);
+    CHECK_EQ(reversed[0], 'a');
+    CHECK_EQ(reversed[1], 'b');
+    CHECK_EQ(reversed[2], 'c');
+
+    // 算法必须看到内嵌 '\0'，不能把它当字符串结尾。
+    stl::String z("b");
+    z.push_back('\0');
+    z.push_back('a');
+    auto zero = std::find(z.begin(), z.end(), '\0');
+    CHECK(zero != z.end());
+    CHECK_EQ(zero - z.begin(), static_cast<std::ptrdiff_t>(1));
+    CHECK_EQ(std::distance(z.begin(), z.end()), static_cast<std::ptrdiff_t>(3));
+
+    std::sort(z.begin(), z.end());
+    CHECK_EQ(z.size(), 3U);
+    CHECK_EQ(z.data()[0], '\0');
+    CHECK_EQ(z.data()[1], 'a');
+    CHECK_EQ(z.data()[2], 'b');
+    CHECK_EQ(z.data()[3], '\0');
+
+    std::vector<char> zcopied(z.size());
+    std::copy(z.begin(), z.end(), zcopied.begin());
+    CHECK(std::memcmp(zcopied.data(), z.data(), z.size()) == 0);
+}
+
+static void test_data_front_back()
+{
+    stl::String s("abc");
+
+    CHECK_EQ(s.data(), s.c_str());
+    CHECK_EQ(s.data(), s.begin());
+    CHECK_EQ(s.data()[s.size()], '\0');
+    CHECK_EQ(s.front(), 'a');
+    CHECK_EQ(s.back(), 'c');
+    CHECK_EQ(&s.front(), &s[0]);
+    CHECK_EQ(&s.back(), &s[s.size() - 1]);
+
+    s.data()[1] = 'X';
+    CHECK(s == "aXc");
+    s.front() = 'A';
+    s.back() = 'C';
+    CHECK(s == "AXC");
+
+    const stl::String& cs = s;
+    CHECK_EQ(cs.data(), cs.c_str());
+    CHECK_EQ(cs.data()[cs.size()], '\0');
+    CHECK_EQ(cs.front(), 'A');
+    CHECK_EQ(cs.back(), 'C');
+    CHECK_EQ(&cs.front(), &cs[0]);
+    CHECK_EQ(&cs.back(), &cs[cs.size() - 1]);
+
+    stl::String empty;
+    CHECK(empty.data() != nullptr);
+    CHECK_EQ(empty.data()[0], '\0');
+
+    stl::String long_s(kLongRawStr);
+    CHECK_EQ(long_s.data()[long_s.size()], '\0');
+    CHECK_EQ(long_s.front(), kLongRawStr[0]);
+    CHECK_EQ(long_s.back(), kLongRawStr[kLongRawStrLength - 1]);
+    CHECK_EQ(&long_s.front(), &long_s[0]);
+    CHECK_EQ(&long_s.back(), &long_s[long_s.size() - 1]);
+}
+
 int main()
 {
     // 测试示例
@@ -1542,6 +1885,7 @@ int main()
     test_std_swap();
 
     test_push_back();
+    test_pop_back();
 
     // 测试容量管理
     test_expansion();
@@ -1598,6 +1942,16 @@ int main()
     test_operator_input();
     test_operator_input_failure();
     test_operator_input_inner_zero();
+
+    // 测试迭代器、data/front/back
+    test_iterator_forward();
+    test_iterator_roundtrip(kShortRawStr);
+    test_iterator_roundtrip(kLongRawStr);
+    test_range_for();
+    test_iterator_reverse();
+    test_std_iterator_helpers();
+    test_iterator_algorithms();
+    test_data_front_back();
 
     return mini_test::failure_count();  // 0 = 全绿；CTest 以此判红绿
 }
