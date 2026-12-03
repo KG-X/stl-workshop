@@ -1,6 +1,6 @@
-# STL 容器工程笔记（M1–M6）
+# STL 容器工程笔记（M1–M7）
 
-> **版本** v1.3 · 2026-12-02
+> **版本** v1.4 · 2026-12-03
 > **组织原则**：先规范（怎么做事）、再原则（为什么）、后实例（String 怎么做）、最后附录。
 > **Part A** 工程规范与协作；**Part B** 通用工程原则；**Part C** String 设计档案；
 > **Part D** 清单、事故索引与迁移对照。
@@ -21,6 +21,7 @@
 | 整数与边界          | `kMaxCapacity`、先判断后计算、`length_error` | `max_size`、`difference_type`、size 算术               |
 | const 正确性        | const 重载返回 `const char&`，非 const 返回 `char&`；const 对象不可写 | 容器 const 访问器/迭代器；不从 const 接口泄露可变引用 |
 | 指针比较与来源      | 别名检测用 `std::less<const char*>`，不用内置 `<`；优先用释放顺序消除检测 | 迭代器/缓冲区归属判断；跨对象指针关系运算不可移植 |
+| 迭代器与半开区间    | `iterator = char*`；`end == data + size`；修改 size/capacity 即失效 | Vector 的 begin/end、reserve/insert 失效、范围算法 |
 | 复杂度与均摊        | 2× 几何增长，总拷贝 < 2N                     | Vector 增长因子、摊还 O(1)                             |
 | 测试策略            | 契约断言 vs 白盒断言；失败路径               | 元素生命周期、迭代器失效、ASan                         |
 | 工程规范            | presets、四套构建、提交类型、ADR             | 同左，直接复用                                         |
@@ -511,6 +512,18 @@ append 需要扩容时：
 - 覆盖四种入口：`append(const char*)`、`append(const String&)`、`operator+=(const char*)`、`operator+=(const String&)`；再加空串 no-op、返回引用、链式调用。
 - `at` 越界是可直接测的失败路径；`append` 的 `length_error` 与 `push_back` 的 `kMaxCapacity` 上限分支在 64 位不可正常构造，记录为代码审查或一次性调小上限的实验缺口，不引入生产测试缝。
 - 自引用组合必须交给 ASan（Windows/Linux 两套）跑；普通构建全绿不能证明没有 use-after-free。
+
+## C12. M7 迭代器与视图
+
+- 类型：`iterator = char*`、`const_iterator = const char*`；`reverse_iterator` / `const_reverse_iterator` 用 `std::reverse_iterator` 包装。标准 typedef（`value_type`、`size_type`、`difference_type`、`reference`、`pointer` 等）完整提供，方便泛型代码。
+- 半开区间：`begin() == data_`，`end() == data_ + size_`；`end` 不含结尾 `'\0'`。空串 `begin == end`，`std::distance == 0`。
+- 反向：`*rbegin()` 是最后一个字符；`rbegin().base() == end()`，`rend().base() == begin()`；空串 `rbegin == rend`。
+- 视图：`data() == c_str()`，`data()[size_] == '\0'`；非 const `data()` 只能写 `[0, size_)`。`front() == *begin()`，`back() == *(end() - 1)`；`front/back` 前置条件 `!empty()`。
+- `pop_back()`：前置条件 `!empty()`；`--size_` 后写 `data_[size_] = '\0'`；不改变 capacity。空串调用是 UB，不检查。
+- 失效契约（M7 保守版）：任何改变 `size_` 或 `capacity_` 的操作都使迭代器/指针/引用失效；`reserve(n <= capacity())`、`operator[]`/`data()` 写入不失效。精确的“仅 end 失效”规则留给 Vector 阶段。
+- 算法：raw pointer 是随机访问迭代器；`find/sort/reverse/copy/distance` 直接可用。算法看到内嵌 `'\0'`，但 `c_str()` 的 C 串视图仍会截断。
+- 测试：空串/短串/长串、const/非 const、range-for、反向、`data/front/back`、`pop_back`、内嵌 `'\0'`、算法与 `std::begin/cbegin/rbegin`。I/O 测试使用标准 `stringstream` 作为流缓冲，不把 `std::string` 当作 String 的替身。
+- M8 SSO 后，涉及“迭代器等于内部缓冲指针”的白盒断言需要重新评估。
 
 ---
 

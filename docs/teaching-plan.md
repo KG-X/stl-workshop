@@ -1,6 +1,6 @@
 # STL 容器工坊 · 教学计划
 
-> **版本** v1.3 · 2026-12-02 更新
+> **版本** v1.4 · 2026-12-03 更新
 > **性质**：活文档——随课程推进持续勾选进度、追加决策记录。
 > **读者**：学员本人 + 辅助 AI。项目骨架建成后，本文将被 `README.md` 与 `AGENTS.md` 引用。
 
@@ -89,8 +89,10 @@ E:\Code\STL\                  ← 仓库根 = 课程容器
 | M4 | 容量管理 | reserve、2 倍扩容、均摊 O(1)、shrink_to_fit、push_back(char) 增长入口、容量上限溢出防护 | [x] 2026-11-23 |
 | M5 | 访问与修改 | operator[] vs at()、append / +=、自引用别名、内嵌 '\0' 语义、强异常保证 | [x] 2026-12-01 |
 | M6 | 运算符与 I/O | compare、六个非成员关系运算符、按值 operator+、非成员 << / >>（无 friend、无 width/fill、输入强目标保证） | [x] 2026-12-02 |
-| M7 | 迭代器 | begin/end、const 正确性、range-for 原理；为 Vector 铺路 | [ ] |
+| M7 | 迭代器 | raw pointer iterator/const_iterator、begin/end/cbegin/cend、rbegin/rend、data/front/back、pop_back、range-for/算法、失效规则 | [x] 2026-12-03 |
 | M8 | 进阶（选） | SSO、异常安全等级、与 std::string 对照；带长度构造（`String(const char*, std::size_t)`）及内嵌 `'\0'` 测试 | [ ] |
+
+> **M7 契约（2026-12-03 记）**：`iterator = char*`，`const_iterator = const char*`；`end == data() + size()`，不含结尾 `'\0'`；`rbegin/rend` 使用 `std::reverse_iterator`；`front/back/pop_back` 的前置条件是 `!empty()`，`data()` 空串仍有效；任何改变 size/capacity 的操作使迭代器/指针/引用失效。
 
 > **M6 范围裁剪（2026-12-02 记）**：比较与 I/O 全部非成员、不用 friend；`operator<<` 只写字节，不实现 width/fill；`operator>>` 不实现 width，无 token 时目标不变（强于 std），读取失败不回滚流；`operator+` 按值接收左操作数并在成功路径返回局部对象。
 
