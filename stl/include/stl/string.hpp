@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <iosfwd>
+#include <iterator>  // std::reverse_iterator
 
 namespace stl {
 
@@ -34,26 +35,31 @@ public:
     String& operator=(String&&) noexcept;
 
     // 容量管理
-    std::size_t size() const noexcept;
-    bool empty() const noexcept;
-    std::size_t capacity() const noexcept;  // 可容纳字符数（不含 '\0'）
-    void reserve(std::size_t n);            // n 为字符数，n <= capacity_ 时为 no-op；否则精确分配
-    void shrink_to_fit();                   // capacity_ > size_ 时收缩到 capacity_ = size_
+    [[nodiscard]] std::size_t size() const noexcept;
+    [[nodiscard]] bool empty() const noexcept;
+    [[nodiscard]] std::size_t capacity() const noexcept;  // 可容纳字符数（不含 '\0'）
+    void reserve(std::size_t n);  // n 为字符数，n <= capacity_ 时为 no-op；否则精确分配
+    void shrink_to_fit();         // capacity_ > size_ 时收缩到 capacity_ = size_
 
-    const char* c_str() const noexcept;
+    // 原始缓冲
+    // c_str() == data()，data()[size()] == '\0'。
+    // 仅 [0, size()) 可写；写 data()[size()] 会破坏不变量，属 UB。
+    [[nodiscard]] const char* c_str() const noexcept;
+    [[nodiscard]] char* data() noexcept;
+    [[nodiscard]] const char* data() const noexcept;
 
     void swap(String& other) noexcept;
 
     // 访问
     // operator[] 不做边界检查
     // 说明：可读 pos <= size_，可写 pos < size_，写 pos == size_ 或 pos > size_ 属 UB
-    char& operator[](std::size_t pos);
-    const char& operator[](std::size_t pos) const;
+    [[nodiscard]] char& operator[](std::size_t pos);
+    [[nodiscard]] const char& operator[](std::size_t pos) const;
 
     // at 做检查边界
     // 说明：pos >= size_ 抛 std::out_of_range
-    char& at(std::size_t pos);
-    const char& at(std::size_t pos) const;
+    [[nodiscard]] char& at(std::size_t pos);
+    [[nodiscard]] const char& at(std::size_t pos) const;
 
     // 拼接
     // 说明：当字符串长度超出系统允许的最大长度时将抛 std::length_error（目前无法测试该异常）;
@@ -65,11 +71,58 @@ public:
     String& operator+=(const char* str) { return append(str); }
     String& operator+=(const String& other) { return append(other); }
 
+    // 后部追加/弹出
     void push_back(char ch);
+    void pop_back() noexcept;  // 前置条件：!empty()，否则UB
 
     // 三路字典序比较
     // 返回值：*this 小于 other 返回 < 0，相等返回 0，大于返回 > 0。
     [[nodiscard]] int compare(const String& other) const noexcept;
+
+    // 基本类型定义
+    using value_type = char;
+    using size_type = std::size_t;
+    using difference_type = std::ptrdiff_t;
+    using reference = char&;
+    using const_reference = const char&;
+    using pointer = char*;
+    using const_pointer = const char*;
+
+    // 迭代器类型定义
+    using iterator = char*;
+    using const_iterator = const char*;
+    using reverse_iterator = std::reverse_iterator<iterator>;
+    using const_reverse_iterator = std::reverse_iterator<const_iterator>;
+
+    // 正向迭代器：[begin, end)
+    // end == data() + size()，指向最后一个字符的后一位，不是结尾 '\0'。
+    // 空串时 begin() == end()；std::distance(begin(), end()) == size()。
+    [[nodiscard]] iterator begin() noexcept;
+    [[nodiscard]] const_iterator begin() const noexcept;
+    [[nodiscard]] const_iterator cbegin() const noexcept;
+
+    [[nodiscard]] iterator end() noexcept;
+    [[nodiscard]] const_iterator end() const noexcept;
+    [[nodiscard]] const_iterator cend() const noexcept;
+
+    // 反向迭代器：*rbegin() 是最后一个字符，rend 是第一个字符之前的位置。
+    // rbegin() == reverse_iterator(end())；rend() == reverse_iterator(begin())。
+    // 空串时 rbegin() == rend()；不包含结尾 '\0'。
+    [[nodiscard]] reverse_iterator rbegin() noexcept;
+    [[nodiscard]] const_reverse_iterator rbegin() const noexcept;
+    [[nodiscard]] const_reverse_iterator crbegin() const noexcept;
+
+    [[nodiscard]] reverse_iterator rend() noexcept;
+    [[nodiscard]] const_reverse_iterator rend() const noexcept;
+    [[nodiscard]] const_reverse_iterator crend() const noexcept;
+
+    // 访问首项/末项
+    // 前置条件：!empty()；空串调用是 UB，不检查、不抛异常。
+    // front() == *begin()；back() == *(end() - 1)，不包含结尾 '\0'。
+    [[nodiscard]] char& front() noexcept;
+    [[nodiscard]] const char& front() const noexcept;
+    [[nodiscard]] char& back() noexcept;
+    [[nodiscard]] const char& back() const noexcept;
 
 private:
     // 精确重分配：缓冲 new_capacity + 1 字节，拷贝 size_ + 1 字节（含 '\0'）；

@@ -145,6 +145,16 @@ const char* String::c_str() const noexcept
     return data_;
 }
 
+char* String::data() noexcept
+{
+    return data_;
+}
+
+const char* String::data() const noexcept
+{
+    return data_;
+}
+
 void String::swap(String& other) noexcept
 {
     // 注：自交换天然安全，无需守卫
@@ -211,6 +221,12 @@ void String::push_back(char ch)
     data_[size_] = '\0';
 }
 
+void String::pop_back() noexcept
+{
+    --size_;
+    data_[size_] = '\0';
+}
+
 int String::compare(const String& other) const noexcept
 {
     // 比较前缀
@@ -225,6 +241,86 @@ int String::compare(const String& other) const noexcept
         return 0;
     else
         return 1;
+}
+
+String::iterator String::begin() noexcept
+{
+    return data_;
+}
+
+String::const_iterator String::begin() const noexcept
+{
+    return data_;
+}
+
+String::const_iterator String::cbegin() const noexcept
+{
+    return data_;
+}
+
+String::iterator String::end() noexcept
+{
+    return data_ + size_;
+}
+
+String::const_iterator String::end() const noexcept
+{
+    return data_ + size_;
+}
+
+String::const_iterator String::cend() const noexcept
+{
+    return data_ + size_;
+}
+
+String::reverse_iterator String::rbegin() noexcept
+{
+    return reverse_iterator(end());
+}
+
+String::const_reverse_iterator String::rbegin() const noexcept
+{
+    return const_reverse_iterator(end());
+}
+
+String::const_reverse_iterator String::crbegin() const noexcept
+{
+    return const_reverse_iterator(cend());
+}
+
+String::reverse_iterator String::rend() noexcept
+{
+    return reverse_iterator(begin());
+}
+
+String::const_reverse_iterator String::rend() const noexcept
+{
+    return const_reverse_iterator(begin());
+}
+
+String::const_reverse_iterator String::crend() const noexcept
+{
+    return const_reverse_iterator(cbegin());
+}
+
+char& String::front() noexcept
+{
+    return data_[0];
+}
+
+const char& String::front() const noexcept
+{
+    return data_[0];
+}
+
+char& String::back() noexcept
+{
+    return data_[size_ - 1];
+}
+
+const char& String::back() const noexcept
+{
+    return data_[size_ - 1];
 }
 
 void String::reallocate(std::size_t new_capacity)
