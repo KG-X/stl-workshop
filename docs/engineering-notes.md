@@ -1,6 +1,6 @@
-# STL 容器工程笔记（M1–M7）
+# STL 容器工程笔记（M1–M8）
 
-> **版本** v1.4 · 2026-12-03
+> **版本** v1.5 · 2026-12-08
 > **组织原则**：先规范（怎么做事）、再原则（为什么）、后实例（String 怎么做）、最后附录。
 > **Part A** 工程规范与协作；**Part B** 通用工程原则；**Part C** String 设计档案；
 > **Part D** 清单、事故索引与迁移对照。
@@ -12,12 +12,13 @@
 
 | 通用原则            | 在 String 中的落点                           | 迁移到 Vector / 日常开发                               |
 | ------------------- | -------------------------------------------- | ------------------------------------------------------ |
-| 所有权唯一、RAII    | `data_` 独占缓冲，析构 `delete[]`            | Vector 缓冲 + 元素生命周期（placement new / 显式析构） |
+| 所有权唯一、RAII    | `heap_buf_` 独占堆缓冲；local 不释放；析构按模式释放 | Vector 缓冲 + 元素生命周期（placement new / 显式析构） |
 | Rule of Five / Zero | 析构 + 拷贝 + 移动全部手写                   | 元素类型同样适用；能用 RAII 成员就 Rule of Zero        |
+| 抽象、复用与重构    | `assign_from` 统一构造/赋值；move 构造/赋值保留少量重复 | 先识别共同契约再抽 helper；不同异常保证不强行合并（B13） |
 | 值语义与值类别      | 左值拷贝、右值移动；`std::move` 只是 cast    | 参数按值 + `std::move`、返回值省略                     |
 | 按值返回与值类别    | `operator+` 先 `lhs += rhs` 再 `return lhs;`；不要 `return (lhs += rhs);` | 工厂函数/运算符返回局部对象；返回 `T&` 表达式会多一次拷贝 |
 | 异常安全强保证      | 先分配后释放；失败不改对象                   | Vector 扩容失败回滚、元素构造失败清理                  |
-| 接口契约            | capacity 以字符计、被移后为空、自移动 no-op  | capacity 以元素计、被移后 valid、`noexcept` 传播       |
+| 接口契约            | capacity 以字符计、默认 N、被移后为空、自移动 no-op | capacity 以元素计、被移后 valid、`noexcept` 传播       |
 | 整数与边界          | `kMaxCapacity`、先判断后计算、`length_error` | `max_size`、`difference_type`、size 算术               |
 | const 正确性        | const 重载返回 `const char&`，非 const 返回 `char&`；const 对象不可写 | 容器 const 访问器/迭代器；不从 const 接口泄露可变引用 |
 | 指针比较与来源      | 别名检测用 `std::less<const char*>`，不用内置 `<`；优先用释放顺序消除检测 | 迭代器/缓冲区归属判断；跨对象指针关系运算不可移植 |
@@ -171,7 +172,7 @@ ctest --preset linux-ninja
 
 ## A7. ADR 与活文档
 
-- 每个非显然取舍写进 [teaching-plan.md](teaching-plan.md) §3（结论 + 一句话理由，D1–D16）；
+- 每个非显然取舍写进 [teaching-plan.md](teaching-plan.md) §3（结论 + 一句话理由，D1–D18）；
 - 语义变更（如 capacity 口径）要在依赖功能之前完成，并在同一个 commit 更新代码、测试、文档；
 - 允许实现比标准更强的契约（被移后为空、`shrink_to_fit` 绑定），前提是注释写清、测试钉死；
 - 笔记、README 不复制 ADR 表格；用“链接 + 映射”表达引用，避免两处维护造成漂移；
@@ -181,6 +182,7 @@ ctest --preset linux-ninja
 
 - 容器实现体必须由学员手写；AI 不得代写任务范围内的实现；
 - AI 可以：讲解概念、出思考题、给接口骨架（声明 + 注释）、review（🔴/🟡/🔵）、生成模板性配置（需批准）；
+- AI 发现明显重复实现或可复用逻辑时，应指出并建议抽象；是否重构、何时重构由学员决定，AI 不主动代写重构实现；
 - 学员可对具体任务授权“你来改”，授权仅对当次任务有效。
 
 ---
@@ -193,7 +195,7 @@ ctest --preset linux-ninja
 
 **为什么**：异常会跳过“手动清理”路径；裸指针没有析构语义，默认拷贝/移动只是复制地址。
 
-**String 落点**：`data_` 是唯一拥有者，析构 `delete[]`；构造函数先完成所有可能抛的操作，再让对象进入有效状态；`reallocate` 先分配后释放（C5）。
+**String 落点**：`heap_buf_` 是堆缓冲的唯一拥有者，`local_buf_` 属于对象自身；析构按 `capacity_` 模式决定是否 `delete[]`；构造函数先完成所有可能抛的操作，再让对象进入有效状态；`reallocate` 先分配后释放（C5）。
 
 **迁移**：Vector 的缓冲由容器独占；**元素**的生命周期与缓冲分离——扩容时用 placement new 构造、显式调用析构，不能对非 trivial 元素用 `memcpy`。
 
@@ -286,7 +288,7 @@ ctest --preset linux-ninja
 **String 落点**：
 
 - `char& operator[](...)` / `char& at(...)` 是非 const 重载；`const char&` 版本才是 const 重载。
-- 浅 const 陷阱：const 成员函数里 `char* data_` 变成 `char* const`——指针不能改，指向的 `char` 仍可写；`data_[pos]` 仍得到 `char&`。语言不拦，类必须用返回类型堵住。
+- 浅 const 陷阱：const 成员函数里 `char* heap_buf_` 变成 `char* const`——指针不能改，指向的 `char` 仍可写；`data()[pos]` 仍得到 `char&`。语言不拦，类必须用返回类型堵住。
 - 返回类型不参与重载签名，不能只靠 `char&` / `const char&` 区分两个 const 成员函数；“非 const 对象可写、const 对象只读”必须靠 `this` 的 const 性重载。
 - 去重方向：让非 const 版本复用 const 版本（`static_cast<const T&>(*this)` 调用，再对返回的 `const char&` 做 `const_cast<char&>`）；不要反过来去掉 `this` 的 const。函数很短时直接写两份更清楚。
 - 典型反例：`const stl::String cs("abc"); cs[0] = 'X';` 必须编译失败。
@@ -297,11 +299,11 @@ ctest --preset linux-ninja
 
 **原则**：内置 `<`、`<=`、`>`、`>=` 只有在两个指针指向同一数组（含 one-past-end）时才由下标顺序定义；指向不同对象时结果未指定。`==` / `!=` 可以比较任意指针，但关系运算不能当“地址大小”用。
 
-**为什么**：别名检测经常要问“这个指针是否落在我的缓冲区内”。调用者可能传字面量、栈数组或另一块堆内存；直接用 `<` 与 `data_` 比较，标准不保证结果，优化器也可能利用这一点。更危险的是先比较、再决定是否做指针减法：跨对象减法本身是 UB。
+**为什么**：别名检测经常要问“这个指针是否落在我的缓冲区内”。调用者可能传字面量、栈数组或另一块堆内存；直接用 `<` 与 `data()` 比较，标准不保证结果，优化器也可能利用这一点。更危险的是先比较、再决定是否做指针减法：跨对象减法本身是 UB。
 
 **String 落点**：
 
-- `append(const char*)` 若采用 offset 检测，必须用 `std::less<const char*>`（需 `<functional>`）判断 `s` 是否落在 `[data_, data_ + size_ + 1)`；确认后再 `s - data_` 取偏移。
+- `append(const char*)` 若采用 offset 检测，必须用 `std::less<const char*>`（需 `<functional>`）判断 `s` 是否落在 `[data(), data() + size_ + 1)`；确认后再 `s - data()` 取偏移。
 - 不要用 `std::less<>`：透明版本仍走内置 `<`，没有全序保证。
 - 更稳的方案是调整操作顺序，根本不做检测：追加时先分配新缓冲，在新缓冲中写完前缀和追加段，最后才释放旧缓冲（融合式分配）。这样 `s` 是否指向旧缓冲都安全。
 - 若确需地址比较，`reinterpret_cast<std::uintptr_t>` 是实现定义的常见做法，但 `std::less<T*>` 更标准、更可读。
@@ -323,6 +325,23 @@ ctest --preset linux-ninja
 
 **迁移**：工厂函数、运算符、辅助函数按值返回局部对象时，先完成修改再 `return local;`；审查 `return (a += b);`、`return *ptr;`、`return member;` 这类“按值返回引用表达式”的写法。
 
+## B13. 抽象、复用与重构：先识别共同契约，再决定是否提取
+
+**原则**：新增或修改代码时，先找“相同功能”的重复：相同的前置条件、数据流和异常保证。重复出现两次以上、且未来可能一起变化时，提取私有 helper（如 `assign_from`）或统一入口；只是为了少写几行、但抽象会引入额外状态或前置条件时，保留重复反而更清楚。
+
+**为什么**：抽象的价值是让同一不变量只有一个实现点，修改时不会漏改；代价是调用链、前置条件和可读性。过早抽象会把暂时相似、未来分叉的逻辑绑死；过度重复会让修 bug 时改一处漏一处。
+
+**String 落点**：
+
+- C 串构造、拷贝构造、拷贝赋值、C 串赋值共享“按长度建立内容”的逻辑，统一走 `assign_from(src, n)`；构造/赋值失败时对象不变，自引用 C 串用 `memmove`。
+- 移动构造与移动赋值共享“转移缓冲 + 重置源”的 7 行；当前保留少量重复，换取四象限分派直观、无临时对象。若未来重复扩大，再考虑 `take_from` 或 move-and-swap。
+- `reallocate` 与 `append_impl` 不强行合并：append 有自引用和融合式分配，语义与 reallocate 不同；合并会引入额外条件分支，反而更难审查。
+- 判断标准：重复的是“契约”还是“巧合”？契约相同 → 抽；只是代码形状相似 → 先保留。
+
+**迁移**：Vector 的 `reallocate`/`insert`/`erase` 会有大量搬移逻辑；先识别共同的不变量（元素生命周期、异常安全），再抽 helper；不要为了消除重复，把不同异常保证的路径合并成一个函数。
+
+**协作提示**：review/骨架阶段发现明显重复时，指出它并说明“复用收益 vs 抽象成本”；是否重构由学员决定，AI 不主动改写实现。
+
 ---
 
 # Part C · String 设计档案
@@ -332,80 +351,103 @@ ctest --preset linux-ninja
 ## C1. 数据模型与不变量
 
 ```text
-data_      → 堆缓冲（至少 1 字节）
+union {
+    char* heap_buf_;                      // 堆模式
+    char local_buf_[kLocalCapacity + 1];  // SSO 模式；kLocalCapacity = 15
+};
 size_      → 字符数（不含 '\0'）
 capacity_  → 可容纳字符数（不含 '\0'）；缓冲字节数 = capacity_ + 1
 ```
 
 ```cpp
 // 类不变量（任何时刻都成立，函数边界必须恢复）：
-// 1. data_ != nullptr；缓冲字节数 == capacity_ + 1
-// 2. data_[size_] == '\0'
+// 1. capacity_ == kLocalCapacity 时 local_buf_ 活跃；capacity_ > kLocalCapacity 时 heap_buf_ 活跃；
+//    堆串的 capacity_ 永远 > kLocalCapacity
+// 2. 活跃缓冲至少有 capacity_ + 1 字节；data()[size_] == '\0'
 // 3. size_ <= capacity_          // size == capacity 是合法的“满”状态
-// 4. capacity_ 表示可容纳字符数（不含 '\0'）
+// 4. 不读取非活跃 union 成员；实现依赖 trivial union + capacity 判别的编译器行为
 ```
 
-- 私有 helper 返回时也要恢复不变量：`reallocate` 拷贝 `size_ + 1` 字节（含 `'\0'`）就是为了这一点；
-- `data_ != nullptr` 让析构、`c_str()`、空串操作都简化；被移后对象仍持有合法的 1 字节空缓冲。
+- `kLocalCapacity = 15`，内嵌缓冲 16 字节；x64 下 union 16 字节，`sizeof(String) == 32`；
+- 默认构造是 SSO 空串：`capacity_ == kLocalCapacity`，`local_buf_[0] == '\0'`；
+- `data()/c_str()` 按模式返回 `local_buf_` 或 `heap_buf_`；空串也返回非空指针；
+- 私有 helper 返回时也要恢复不变量：`reallocate`/`assign_from` 写 `'\0'` 就是为了这一点；
+- 移动/交换/任何改变 size/capacity 的操作都会使迭代器、指针、引用失效；SSO 的 `data()` 指向对象内部，尤其不能跨 move/swap 保存。
 
-## C2. 容量口径（D15）
+## C2. 容量口径（D15 / D17）
 
 - `capacity()` 返回**可容纳字符数，不含 `'\0'`**，与 `std::string` 同口径；
 - 缓冲字节数 = `capacity() + 1`；
-- 默认构造 `capacity() == 0`（1 字节缓冲只放 `'\0'`）；std 的 15 是 SSO，不是标准要求；
+- 默认构造 `capacity() == kLocalCapacity`（SSO）；std 的 15/22 是实现值，不是契约；
 - `size() <= capacity()`；`size() == capacity()` 是合法的“满”状态；
+- `capacity_ == kLocalCapacity` 表示 local 模式；`> kLocalCapacity` 表示 heap 模式；不存在 `< kLocalCapacity` 的容量；
 - 统一口径后，`reserve(n)` 的 `n`、`capacity()`、`size()` 全用字符单位，不需要每处记得 ±1。
 
-## C3. 构造、析构与拷贝（D13）
+## C3. 构造、析构与拷贝（D13 / D18）
 
-- 默认构造：1 字节缓冲，`size_ = capacity_ = 0`；
-- 从 C 字符串构造：`size = strlen(s)`，`capacity_ = size`，分配 `size + 1` 字节，`data_[size] = '\0'`；规定 `s != nullptr`；
-- 拷贝构造：分配 `other.capacity_ + 1` 字节，拷贝 `size_ + 1` 字节；
-- 析构：`delete[] data_`，不抛；
+- 默认构造：SSO 空串，`capacity_ = kLocalCapacity`，不分配；`local_buf_[0] = '\0'`；
+- 从 C 字符串构造：`n = strlen(s)`；`n <= kLocalCapacity` 走 local（容量 N），否则堆容量 = n；`s != nullptr`；
+- 拷贝构造：先默认构造，再 `assign_from(other.c_str(), other.size_)`；按 size 最小分配——`size <= N` 留在 local（容量 N），否则堆容量 = size，**不继承源的空闲容量**；
+- 析构：`heap` 模式 `delete[] heap_buf_`；local 模式不释放；`noexcept`；
 - 拷贝赋值（**容量策略感知**）：
-  1. 自赋值守卫 `if (this == &other) return *this;`
-  2. 容量足够 → 复用缓冲；不足 → **先分配后释放**；
-  3. 拷贝 `size_ + 1` 字节并更新 `size_/capacity_`；
+  1. 自赋值守卫 `if (this != &other)`；
+  2. 容量足够 → 复用缓冲（即使当前是堆、内容变短也不收缩）；
+  3. 不足 → 按 `other.size()` **先分配后释放**；
+  4. 拷贝/移动 `size_ + 1` 字节并更新 `size_`；强异常保证；
 - 不用 copy-and-swap：交换会把 `capacity` 也换掉，违背“保留更大容量”；
-- `operator=(const char*)`：构造临时 `String tmp{s}`，再走拷贝赋值，从而保留容量策略；
+- `operator=(const char*)`：直接 `assign_from(str, strlen(str))`，保留目标容量策略；`src` 指向自身缓冲时走 `memmove`，重叠安全；
+- `assign_from(src, n)`：`n > kMaxCapacity` 先抛 `length_error`；`n <= capacity_` 时 `memmove`（允许 src 指向自身）+ 补 `'\0'`；否则分配 `n + 1` 字节新堆，先拷贝 src 再释放旧堆，容量 = n；`size_` 最后更新；
 - `operator=` 返回 `String&`，支持链式赋值；但运算符返回值是左值，链式外层仍是拷贝（C7）。
 
 ## C4. 移动语义与被移后契约（D14）
 
 - **必须手写**：`= default` 对裸指针是逐位拷贝、源不置空 → double-free；
-- 移动构造：委派默认构造（得到 1 字节空缓冲）+ `swap(other)`；代价是一次 1 字节分配；`noexcept` 下 OOM = terminate（已注释说明，M8 的 SSO 可消除）；
-- 移动赋值：自移动守卫 → `swap(other)` → 清空源（`size_ = 0; data_[0] = '\0';`）；零分配、O(1)；源拿到目标旧缓冲，内存不浪费；
-- **守卫必须在移动赋值里**：`swap` 只交换，“清空源”在自移动时会清空自己；`swap` 自身天然安全不代表整个移动赋值安全；
+- SSO 后 local 缓冲不能零成本窃取，移动构造/赋值按“源模式”直接分派：
+  - 源 local → `memcpy(local_buf_, other.local_buf_, size_ + 1)`；
+  - 源 heap → 接管 `other.heap_buf_`；
+  - 移动赋值先自移动守卫，若目标当前是 heap 则 `delete[]` 旧堆，再转移；
+  - 最后把源重置为 SSO 空串：`local_buf_[0] = '\0'; size_ = 0; capacity_ = kLocalCapacity;`
+- 两种操作都零分配、`noexcept`；D14 的契约保持不变；
 - 被移后契约（强于标准的 valid but unspecified）：
   - 空串：`size() == 0`、`c_str()` 可安全当 C 字符串、可析构、可重新赋值；
-  - `capacity()` 不保证（移动构造后为 0，移动赋值后为目标旧容量）；
+  - `capacity()` 不保证；当前实现回到 `kLocalCapacity`；
   - 自移动赋值是 no-op（内容不变）；
-- **不要追 std::string 的 moved-from 形状**：`capacity()==15/22` 是 SSO 内部缓冲，不是契约；M8 做 SSO 时再重新评估（测试里的指针断言已标 TODO）。
+- **不要追 std::string 的 moved-from 形状**：`capacity()==15/22` 是 SSO 内部缓冲，不是契约；测试里的指针断言按“源是否 heap”分支并标注白盒。
 
-## C5. 容量管理接口（D15 / D16）
+## C5. 容量管理接口（D15 / D16 / D17）
 
 | 接口              | 语义                                                           | 实现要点                                                                               |
 | ----------------- | -------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `reserve(n)`      | 保证 `capacity() >= n`；只增不减；no-op 条件 `n <= capacity()` | **精确分配** `n + 1` 字节；强异常保证                                                  |
+| `reserve(n)`      | 保证 `capacity() >= n`；只增不减；no-op 条件 `n <= capacity()` | `n > capacity()` 时精确分配 `n + 1` 字节（此时 `n > N`，堆）；强异常保证              |
 | `push_back(ch)`   | 追加一个字符                                                   | `size_ == capacity_` 时按 `max(2×capacity, size+1)` 增长；`size_ >= kMaxCapacity` 时抛 `length_error` |
 | `append(...)`     | `append(const char*)` / `append(const String&)`；返回 `*this`，支持自引用 | 容量够直接 `memcpy`；不足时按 `max(2×capacity, size+n)` 分配新缓冲，写完前缀、追加段和 `'\0'` 后才释放旧缓冲 |
-| `shrink_to_fit()` | 收缩到 `capacity() == size()`                                  | 条件 `capacity_ > size_`；绑定承诺（std 是非约束）；会分配，不能 `noexcept`            |
+| `shrink_to_fit()` | 尽量释放未使用容量                                             | `size_ <= N` 时迁移到 local（`capacity=N`）；`size_ > N` 时堆容量收缩到 `size_`；已是最小容量时 no-op；会分配，不能 `noexcept` |
 
 - `reserve` / `shrink_to_fit` / `push_back` 的内存操作走同一个私有入口：
 
 ```text
 reallocate(new_capacity):
-    前置：new_capacity >= size_
-    1. new char[new_capacity + 1]
-    2. memcpy(新, 旧, size_ + 1)      // 含 '\0'，恢复不变量
-    3. delete[] 旧
-    4. data_ = 新；capacity_ = new_capacity
+    new_capacity = max(new_capacity, N)
+    若 new_capacity == capacity_：直接返回
+    new_size = min(size_, new_capacity)
+    1. new_capacity > N：
+       new char[new_capacity + 1]；
+       从活跃缓冲拷贝 new_size 字节；
+       若原来是堆，delete[] 旧堆；
+       heap_buf_ = 新；[new_size] = '\0'
+    2. new_capacity == N：
+       从旧堆拷贝 new_size 字节到 local_buf_；
+       local_buf_[new_size] = '\0'；
+       delete[] 旧堆
+    3. size_ = new_size；capacity_ = new_capacity
+    异常：超上限抛 length_error；失败时对象不变（强保证）
 ```
 
+- 当前调用路径都满足 `new_capacity >= size_`（`shrink_to_fit` 传 `size_`，其余传更大值）；`min` 只是防御性写法，正常路径不会截断。
 - `grow_capacity(current)` 是纯计算函数：返回 `2×current`（超过 `kMaxCapacity` 时封顶），不分配、不修改对象；调用方再与目标容量取 `max`。`push_back` 和 `append` 共用同一增长公式，不重复写溢出判断。
-- `append(const char*)` / `append(const String&)` 的扩容路径是例外，**不能**直接调用 `reallocate`：`reallocate` 只在旧缓冲有效期内拷贝前缀（`size_ + 1` 字节），随后就释放旧缓冲，追加段还没拷；若源串指向本对象旧缓冲（`s.append(s)`、`s.append(s.c_str())`），后续拷贝就会悬垂。正确顺序是“分配新缓冲 → 拷前缀 → 拷追加段 → 写 `'\0'` → 释放旧缓冲 → 更新成员”，即 `append_impl` 的融合式分配。
-- `append_impl(src, n)` 统一两条路径：`n == 0` 直接返回（不失效指针）；`n > kMaxCapacity - size_` 在分配前抛 `length_error`；容量足够时 `memcpy` 到 `data_ + size_` 再补 `'\0'`；不足时走上面的融合式分配。只有分配可能抛，故为强异常保证。
-- 自引用且不扩容时，合法源区间 `[data_+k, data_+size_)` 的终点不超过 `data_ + size_`，目标从 `data_ + size_` 开始，二者不重叠；只拷贝 `n` 字节，不能连旧 `'\0'` 一起拷 `n+1`（旧 `'\0'` 正好是目标首字节，会构成重叠拷贝）。
+- `append(const char*)` / `append(const String&)` 的扩容路径是例外，**不能**直接调用 `reallocate`：`reallocate` 在旧缓冲有效期内只拷贝前缀，随后释放旧缓冲，追加段还没拷；若源串指向本对象旧缓冲（`s.append(s)`、`s.append(s.c_str())`），后续拷贝就会悬垂。正确顺序是“分配新缓冲 → 拷前缀 → 拷追加段 → 写 `'\0'` → 释放旧缓冲 → 更新成员”，即 `append_impl` 的融合式分配。
+- `append_impl(src, n)` 统一两条路径：`n == 0` 直接返回（不失效指针）；`n > kMaxCapacity - size_` 在分配前抛 `length_error`；容量足够时 `memcpy` 到 `data() + size_` 再补 `'\0'`；不足时走上面的融合式分配。只有分配可能抛，故为强异常保证。
+- 自引用且不扩容时，合法源区间 `[data()+k, data()+size_)` 的终点不超过 `data() + size_`，目标从 `data() + size_` 开始，二者不重叠；只拷贝 `n` 字节，不能连旧 `'\0'` 一起拷 `n+1`（旧 `'\0'` 正好是目标首字节，会构成重叠拷贝）。
 
 ## C6. 增长策略与溢出防护
 
@@ -421,6 +463,7 @@ append 需要扩容时：
 上限：kMaxCapacity = SIZE_MAX - 1   // 缓冲字节数 = capacity_ + 1 不能回绕
 ```
 
+- SSO 下默认容量为 `kLocalCapacity`；local 满（`size_ == N`）时首次 `push_back` 增长到 `max(2N, N+1) = 2N`，随后进入堆模式；堆容量始终 `>N`。
 - `push_back` 在 `size_ >= kMaxCapacity` 时先抛 `length_error`；`append` 在 `n > kMaxCapacity - size_` 时先抛，**不要**先算 `size_ + n`（无符号回绕）。
 - 增长因子用**整数**（本项目硬编码 2）：`size_t` 超过 2⁵³ 后 `double` 不能精确表示每个整数，`float` 更早（2²⁴）；浮点转回 `size_t` 越界是 UB；
 - 若将来实验 1.5× / 2.5×：
@@ -433,10 +476,10 @@ append 需要扩容时：
 ## C7. API 设计细节
 
 - `String(const char* s)` 与 `std::string` 一致，**不加 `explicit`**，允许 `String s = "abc";`；代价是隐式转换，需在文档中说明；
-- `operator=(const char*)` 与 `operator=(const String&)`、`operator=(String&&)` 三者并存：左值走拷贝、临时量走移动、C 字符串走临时 + 拷贝；
+- `operator=(const char*)` 与 `operator=(const String&)`、`operator=(String&&)` 三者并存：左值走拷贝、临时量走移动、C 字符串走 `assign_from`；C 字符串指向自身缓冲时用 `memmove`；
 - `operator=` 返回 `String&`；链式赋值 `a = b = c` 的外层是拷贝（返回值是左值）；
-- `swap(String&) noexcept`：三字段互换，自交换天然安全（无需守卫）；`std::swap` 由移动构造 + 两次移动赋值组成；
-- `c_str()` 返回内部缓冲指针；任何扩容/收缩/赋值都可能使其失效；`append` / `operator+=` 扩容时同样失效，文档中写明；
+- `swap(String&) noexcept`：交换内容、size、capacity；四象限分派；自交换显式守卫；`std::swap` 由移动构造 + 两次移动赋值组成；
+- `c_str()` 返回内部缓冲指针（SSO 时指向对象内部）；任何扩容/收缩/赋值都可能使其失效；`append` / `operator+=` 扩容时同样失效，文档中写明；
 - `operator[]` 不检查边界、非 const 返回 `char&`、const 返回 `const char&`；`at()` 检查并在 `pos >= size_` 时抛 `std::out_of_range`；写入 `pos == size_` 属 UB；
 - 访问器 `size/empty/capacity/c_str` 全部 `noexcept`；`reserve/push_back/shrink_to_fit/append/operator+=` 都可能分配，不标 `noexcept`；`at` 抛异常，`operator[]` 不抛但越界是 UB。
 
@@ -445,14 +488,14 @@ append 需要扩容时：
 | 维度             | 本项目 String                   | std::string            | 说明                         |
 | ---------------- | ------------------------------- | ---------------------- | ---------------------------- |
 | capacity 单位    | 字符（不含 `'\0'`）             | 字符（不含 `'\0'`）    | 已对齐                       |
-| 默认 capacity    | 0（heap-only 最小）             | 15/22（SSO）           | 实现差异，不是契约           |
-| 被移后           | 空串（本项目契约）              | valid but unspecified  | 我们更强；std 的 15 是 SSO   |
-| reserve 是否精确 | 精确                            | 实现可能按增长策略多给 | 标准只保证 `capacity() >= n` |
-| shrink_to_fit    | 绑定（说到做到）                | 非约束请求             | 我们更强                     |
-| 移动代价         | 构造一次 1 字节分配；赋值零分配 | SSO 下通常零分配       | M8 加 SSO 后重新评估         |
-| 容量增长         | 2×                              | 实现相关（1.5×/2×）    | 两者都满足均摊 O(1)          |
+| 默认 capacity    | 15（SSO，实现值）               | 15/22（SSO，实现值）   | 实现差异，不是契约           |
+| 被移后           | 空串（本项目契约），cap 回到 N  | valid but unspecified  | 我们更强；cap=N 是实现值     |
+| reserve 是否精确 | `n > capacity()` 时精确         | 实现可能按增长策略多给 | 标准只保证 `capacity() >= n`；短串 `n<=N` 为 no-op |
+| shrink_to_fit    | 短串→N；长串堆 cap=size         | 非约束请求             | 我们绑定更强，但结果不是 `capacity==size` 一律成立 |
+| 移动代价         | 构造/赋值都零分配、`noexcept`   | SSO 下通常零分配       | 直接分派，不经过 swap        |
+| 容量增长         | 2×（从 N 或堆容量起）           | 实现相关（1.5×/2×）    | 两者都满足均摊 O(1)          |
 
-**结论**：向 std 对齐的是**契约与单位**；不要对齐**实现现状**（SSO 容量、reserve 精确性）。
+**结论**：向 std 对齐的是**契约与单位**；不要对齐**实现现状**（SSO 容量、reserve 精确性、moved-from 形状）。
 
 ## C9. String 专项事故案例
 
@@ -462,31 +505,33 @@ append 需要扩容时：
 | `memcpy` 越界读               | `reallocate` 里按 `new_capacity + 1` 拷旧缓冲，而不是 `size_ + 1` | 先修长度；ASan 在两端抓到（普通构建全绿）          |
 | 忘记 `delete[]` 只在 Linux 报 | MSVC ASan 没有 LeakSanitizer                                      | Linux ASan 做泄漏门禁；Windows 用 CRT 调试堆       |
 | capacity 差 1                 | 口径混用（含/不含 `'\0'`）                                        | 统一为字符数；缓冲 = capacity+1；不变量 + 测试     |
-| 自移动后对象被清空            | 移动赋值缺守卫；swap 后清空源清到自己                             | 守卫放在移动赋值入口                               |
+| 自移动后对象被清空            | 移动赋值缺守卫；自移动时执行了清空源                              | 守卫放在移动赋值入口                               |
 | 赋值后容量丢失                | 临时量触发了移动赋值                                              | 明确值类别；容量策略测试                           |
 | 扩容后读到旧指针              | `c_str()`/迭代器失效                                              | 文档化失效规则；白盒测试注明                       |
 | 自引用 append 扩容后源悬垂    | 先释放旧缓冲再拷追加段                                            | 融合式分配；扩容/不扩容两条路径都测；ASan          |
+| 自引用赋值 `memcpy` 重叠      | `operator=(const char*)` 直接在自身缓冲上 `memcpy`                | 无扩容路径改 `memmove`；Linux ASan 报 `memcpy-param-overlap`，Windows ASan 不查，不能以 Windows 绿为准 |
 | 内嵌 `'\0'` 被 C 串函数截断   | 用 `strlen`/`strcmp` 测量或比较整串内容                           | `size_` 是长度权威；String 与 C 串重载语义分开；`memcmp` |
 | const 对象被写穿              | const 访问器返回 `char&`                                          | const 重载返回 `const char&`；`static_assert` 返回类型 |
 
 ## C10. String 测试清单
 
-- 构造：默认、空串、短串、长串、任意 C 字符串（`nullptr` 是前置条件违反，不测）；
-- 拷贝：深拷贝、容量策略（短→长、长→短）、自赋值、链式、空串；
-- 移动：缓冲易主、源为空、源可复用、自移动 no-op、链式移动、`std::vector<String>` 扩容；
-- 容量：`reserve(n)` 后 `capacity() >= n`；`reserve(n)` 后连续 push n 次不扩容；N vs 4N 的扩容次数差；`shrink_to_fit` 收缩与 no-op；`reserve(SIZE_MAX)` 抛 `length_error` 且对象不变；
+- 构造：默认（SSO，`capacity()==N`）、空串、短串、长串、任意 C 字符串（`nullptr` 是前置条件违反，不测）；SSO 边界 `N-1/N/N+1/N+2` 的构造/copy/move；
+- 拷贝：深拷贝、容量策略（本地/本地、堆/堆、短→长、长→短）、短内容堆串（`reserve` 后 size 仍小）的拷贝构造/赋值、自赋值、链式、空串；C 字符串指向自身缓冲的赋值；
+- 移动：源 local/heap、短内容堆串、堆→堆、源为空、源可复用、自移动 no-op、链式移动、`std::vector<String>` 扩容；移动后源 `capacity()==N` 是实现值，不是契约；
+- 容量：默认 `capacity()==N`；`reserve(n<=N)` no-op；`reserve(N+1)` 精确分配；`shrink_to_fit` 短串→N、长串→size、二次 no-op；`reserve(SIZE_MAX)` 抛 `length_error` 且对象不变；`push_back`/`append` 从 N→N+1 的 SSO/堆边界；
 - 访问：`operator[]` / `at` 的 const/非 const 返回类型（`static_assert`）、读写、`pos == size_` 读 `'\0'`、`at` 越界抛 `out_of_range` 且对象不变；
-- 追加：`append` / `operator+=` 的 `const char*` 与 `String` 重载、空串 no-op（指针不变）、返回 `*this`、链式、`reserve` 后不扩容、自引用（`s.append(s)`、`s += s`、`s.append(s.c_str())`、`s.append(s.c_str()+k)`）、扩容/不扩容两条路径；
+- 追加：`append` / `operator+=` 的 `const char*` 与 `String` 重载、空串 no-op（指针不变）、返回 `*this`、链式、`reserve` 后不扩容、自引用（`s.append(s)`、`s += s`、`s.append(s.c_str())`、`s.append(s.c_str()+k)`）、扩容/不扩容两条路径；SSO 下源可能指向 local 或 heap；
 - 内嵌 `'\0'`：`append(String)` 按 `size_` 保留全部字节，`append(const char*)` 按 C 串语义截断；断言用 `size()` + `memcmp`，不用 `strcmp`/`strlen`；
 - 属性：`size() <= capacity()`、`c_str()[size_] == '\0'`；`strlen(c_str()) == size()` 仅对无内嵌 `'\0'` 的内容成立；移动构造/赋值的 `noexcept` 用 `static_assert` 钉住；
 - 失败路径：`at` 越界可测；`append` 的 `length_error` 与 `push_back` 的 `kMaxCapacity` 上限分支在 64 位不可正常构造，记录为代码审查/一次性实验缺口；
-- 白盒断言（指针易主、capacity 变化次数、`reserve` 后指针稳定）必须注释用途与 SSO 后的改写计划。
+- 白盒断言（指针易主、capacity 变化次数、`reserve`/`shrink` 后指针稳定、模式判别）必须注释用途；SSO 容量 N 从默认构造推导，不写死 15；指针易主只对“源是 heap”成立，local 源不应断言接管堆地址；
+- 平台差异：Linux ASan 检查 `memcpy-param-overlap` 与 LSan；Windows ASan 不查这两项，Windows 绿不能替代 Linux ASan；测试不依赖 `<cassert>`（`NDEBUG` 会移除）。
 
 ## C11. M5 访问与追加：陷阱与测试
 
 ### 访问契约
 
-- `operator[]` 不做边界检查：非 const 返回 `char&`，const 返回 `const char&`；`data_[size_] == '\0'`，所以 `pos == size_` 可读结尾符，但写入 `pos == size_` 或访问 `pos > size_` 属 UB。
+- `operator[]` 不做边界检查：非 const 返回 `char&`，const 返回 `const char&`；`data()[size_] == '\0'`，所以 `pos == size_` 可读结尾符，但写入 `pos == size_` 或访问 `pos > size_` 属 UB。
 - `at()` 做检查：`pos >= size_` 抛 `std::out_of_range`；成功返回字符引用。const 对象只能拿到 `const char&`，写操作在编译期被拒绝。
 - 两个重载不能只靠返回类型区分（返回类型不参与签名），必须靠 `this` 的 const 性；细节见 B10。
 - 测试返回类型用 `static_assert` + `decltype`，测试写权限用“非 const 可写、const 只读”；`at` 越界后检查 `size()` 和内容不变（`at` 不修改对象）。
@@ -494,9 +539,10 @@ append 需要扩容时：
 ### 自引用追加
 
 - 危险入口：`s.append(s)`、`s += s`、`s.append(s.c_str())`、`s += s.c_str()`、`s.append(s.c_str() + k)`。
-- 扩容会释放旧缓冲；若实现先 `reallocate` 再拷贝源串，源指针已悬垂。不要用“比较指针是否在 `[data_, data_+size_+1)` 内”作为唯一方案：跨对象指针关系比较不可移植，见 B11。
+- 扩容会释放旧缓冲；若实现先 `reallocate` 再拷贝源串，源指针已悬垂。不要用“比较指针是否在 `[data(), data()+size_+1)` 内”作为唯一方案：跨对象指针关系比较不可移植，见 B11。
 - 本项目采用融合式分配（D16）：先分配新缓冲，在新缓冲中完成前缀和追加段拷贝，最后才 `delete[]` 旧缓冲；因此不需要别名检测，`String` 和 `const char*` 两种重载都安全。
-- 不扩容时，合法自引用源的终点不超过 `data_ + size_`，目标从 `data_ + size_` 开始，不重叠；只拷 `n` 字节，不能连旧 `'\0'` 一起拷 `n+1`，否则旧 `'\0'` 正好是目标首字节，构成重叠 `memcpy`。
+- 不扩容时，合法自引用源的终点不超过 `data() + size_`，目标从 `data() + size_` 开始，不重叠；只拷 `n` 字节，不能连旧 `'\0'` 一起拷 `n+1`，否则旧 `'\0'` 正好是目标首字节，构成重叠 `memcpy`。
+- SSO 下源可能指向 `local_buf_` 或 `heap_buf_`：不扩容时同样按“目标从末尾开始”保证不重叠；扩容时融合式分配先把前缀和源拷到新堆，再切换模式/释放旧堆，`local` 源无需释放。
 - `operator+=` 只是委托 `append`；测试要覆盖两种重载的自引用，并检查 `&(s += ...) == &s`。
 
 ### 内嵌 `'\0'`
@@ -511,19 +557,19 @@ append 需要扩容时：
 - 追加的两种前置都要测：`capacity_ == size_`（必扩容）与 `reserve` 后（不扩容，白盒断言 `c_str()` 指针不变）。
 - 覆盖四种入口：`append(const char*)`、`append(const String&)`、`operator+=(const char*)`、`operator+=(const String&)`；再加空串 no-op、返回引用、链式调用。
 - `at` 越界是可直接测的失败路径；`append` 的 `length_error` 与 `push_back` 的 `kMaxCapacity` 上限分支在 64 位不可正常构造，记录为代码审查或一次性调小上限的实验缺口，不引入生产测试缝。
-- 自引用组合必须交给 ASan（Windows/Linux 两套）跑；普通构建全绿不能证明没有 use-after-free。
+- 自引用组合必须交给 ASan；`memcpy` 重叠与泄漏只有 Linux ASan 覆盖，Windows ASan 不能替代；普通构建全绿不能证明没有 use-after-free。
 
 ## C12. M7 迭代器与视图
 
 - 类型：`iterator = char*`、`const_iterator = const char*`；`reverse_iterator` / `const_reverse_iterator` 用 `std::reverse_iterator` 包装。标准 typedef（`value_type`、`size_type`、`difference_type`、`reference`、`pointer` 等）完整提供，方便泛型代码。
-- 半开区间：`begin() == data_`，`end() == data_ + size_`；`end` 不含结尾 `'\0'`。空串 `begin == end`，`std::distance == 0`。
+- 半开区间：`begin() == data()`，`end() == data() + size_`；`end` 不含结尾 `'\0'`。空串 `begin == end`，`std::distance == 0`。
 - 反向：`*rbegin()` 是最后一个字符；`rbegin().base() == end()`，`rend().base() == begin()`；空串 `rbegin == rend`。
 - 视图：`data() == c_str()`，`data()[size_] == '\0'`；非 const `data()` 只能写 `[0, size_)`。`front() == *begin()`，`back() == *(end() - 1)`；`front/back` 前置条件 `!empty()`。
-- `pop_back()`：前置条件 `!empty()`；`--size_` 后写 `data_[size_] = '\0'`；不改变 capacity。空串调用是 UB，不检查。
-- 失效契约（M7 保守版）：任何改变 `size_` 或 `capacity_` 的操作都使迭代器/指针/引用失效；`reserve(n <= capacity())`、`operator[]`/`data()` 写入不失效。精确的“仅 end 失效”规则留给 Vector 阶段。
+- `pop_back()`：前置条件 `!empty()`；`--size_` 后写 `data()[size_] = '\0'`；不改变 capacity。空串调用是 UB，不检查。
+- 失效契约（SSO 保守版）：任何改变 `size_` 或 `capacity_` 的操作都使迭代器/指针/引用失效；`reserve(n <= capacity())`、`operator[]`/`data()` 写入不失效。`move`/`swap` 使两个操作数的所有迭代器/指针/引用失效，即使数值上的 size/capacity 没变；SSO 的 `data()` 指向对象内部，尤其不能跨 move/swap 保存。精确的“仅 end 失效”规则留给 Vector 阶段。
 - 算法：raw pointer 是随机访问迭代器；`find/sort/reverse/copy/distance` 直接可用。算法看到内嵌 `'\0'`，但 `c_str()` 的 C 串视图仍会截断。
 - 测试：空串/短串/长串、const/非 const、range-for、反向、`data/front/back`、`pop_back`、内嵌 `'\0'`、算法与 `std::begin/cbegin/rbegin`。I/O 测试使用标准 `stringstream` 作为流缓冲，不把 `std::string` 当作 String 的替身。
-- M8 SSO 后，涉及“迭代器等于内部缓冲指针”的白盒断言需要重新评估。
+- SSO 后，涉及“迭代器等于内部缓冲指针”的白盒断言按模式分支：local 的 `data()` 指向对象内部，move/swap 后旧指针失效；heap 源 move 后物理指针可能仍有效，但契约上仍失效。
 
 ---
 
@@ -540,6 +586,7 @@ append 需要扩容时：
 - [ ] 自赋值、自移动安全吗？守卫放在正确的函数里了吗？
 - [ ] 赋值/扩容/收缩遵循“先分配后释放”的强保证模式了吗？
 - [ ] 按值返回时，返回的是局部对象/参数本身（可省略/移动），而不是返回 `T&` 表达式导致多一次拷贝？
+- [ ] 相同功能是否抽成了 helper/统一入口？抽象是否服务不变量和可读性，而不是单纯为去重？（B13）
 - [ ] 长度/容量单位统一吗？结尾符只在实现内部吗？
 - [ ] 所有算术在溢出前判断了吗？超限抛 `length_error` 了吗？
 - [ ] const 访问器是否只返回 `const` 引用？非 const 对象才暴露可写引用吗？
@@ -576,7 +623,7 @@ append 需要扩容时：
 
 | String（已实现）             | Vector（阶段 C）                                          |
 | ---------------------------- | --------------------------------------------------------- |
-| `data_ + size_ + capacity_`  | `begin / end / end_of_storage` 三指针                     |
+| `union(local_buf_/heap_buf_) + size_ + capacity_` | `begin / end / end_of_storage` 三指针                     |
 | 元素 `char`（trivial）       | 元素 `T`：placement new + 显式析构                        |
 | 扩容 `memcpy`                | 逐元素 `move_if_noexcept`（不抛则移动，否则拷贝）         |
 | 容量单位 = 字符              | 容量单位 = 元素                                           |
@@ -596,13 +643,15 @@ append 需要扩容时：
 | D14  | 移动语义与被移后状态                   | C4           |
 | D15  | 容量口径与增长策略                     | C2 / C5 / C6 |
 | D16  | 自引用追加：融合式分配与内嵌 `'\0'`    | C5 / C11     |
+| D17  | SSO 存储与模式判别                     | C1 / C2      |
+| D18  | SSO 下的拷贝、赋值与交换               | C3 / C7 / C10 |
 
 完整记录（背景、理由、日期）见 [teaching-plan.md](teaching-plan.md) §3；
 若本笔记与 ADR 冲突，以 ADR 为准。
 
 ## D5. 参考
 
-- [teaching-plan.md](teaching-plan.md)：课程进度与 D1–D16 决策记录
+- [teaching-plan.md](teaching-plan.md)：课程进度与 D1–D18 决策记录
 - [AGENTS.md](../AGENTS.md)：构建入口、代码规范、提交与 AI 协作红线
 - [string.hpp](../stl/include/stl/string.hpp)：契约与不变量
 - [string.cpp](../stl/src/string.cpp)：RAII、拷贝/移动、容量管理、访问与追加实现

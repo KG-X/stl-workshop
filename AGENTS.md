@@ -8,6 +8,9 @@
 - `String`、`Vector` 等容器的**实现体必须由学员亲手完成**，AI **不得代写**任务范围内的实现代码。
 - AI 可以：讲解概念、出设计思考题、提供接口骨架（声明 + 注释，不含实现体）、
   review 代码（分级：🔴错误 / 🟡建议 / 🔵风格）、生成纯模板性配置文件（需学员批准）。
+- AI 在 review、给骨架或提设计建议时，若发现相同功能被重复实现，应指出并建议抽象
+  （提取 helper / 统一入口），说明复用收益与抽象成本；是否重构、何时重构由学员决定，
+  AI 不主动代写重构实现。
 - 学员随时可对具体任务宣布"这个你来改"，授权仅对当次任务有效。
 
 ## 2. 目录地图
@@ -54,7 +57,7 @@ ctest --preset linux-asan
 - C++17，禁用编译器扩展（`CMAKE_CXX_EXTENSIONS OFF`）。
 - 格式化只看 `.clang-format`（Google 基线 + 4 空格 + 100 列）；交付前格式化。
 - 换行 LF、编码 UTF-8（`.gitattributes` / `.editorconfig` 保障）。
-- 命名对齐 `std`：类型 `CamelCase`，函数/变量 `snake_case`，私有成员 `_` 后缀（如 `data_`、`size_`）。
+- 命名对齐 `std`：类型 `CamelCase`，函数/变量 `snake_case`，私有成员 `_` 后缀（如 `heap_buf_`、`size_`）。
 - 注释用中文，只写代码表达不了的约束（不变量、取舍原因），不复述代码。
 - 字符串字面量用 ASCII（中文只进注释）；确需非 ASCII 文案时用 `u8"..."` 并配合目标平台编码设置（控制台 `SetConsoleOutputCP`、Qt `/utf-8` + `QString::fromUtf8`、Win32 资源文件）。应用层中文属 UI/资源层职责，不进容器库。
 
