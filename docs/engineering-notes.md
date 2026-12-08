@@ -1,6 +1,6 @@
 # STL 容器工程笔记（M1–M8）
 
-> **版本** v1.5 · 2026-12-08
+> **版本** v1.6 · 2026-12-08
 > **组织原则**：先规范（怎么做事）、再原则（为什么）、后实例（String 怎么做）、最后附录。
 > **Part A** 工程规范与协作；**Part B** 通用工程原则；**Part C** String 设计档案；
 > **Part D** 清单、事故索引与迁移对照。
@@ -19,6 +19,7 @@
 | 按值返回与值类别    | `operator+` 先 `lhs += rhs` 再 `return lhs;`；不要 `return (lhs += rhs);` | 工厂函数/运算符返回局部对象；返回 `T&` 表达式会多一次拷贝 |
 | 异常安全强保证      | 先分配后释放；失败不改对象                   | Vector 扩容失败回滚、元素构造失败清理                  |
 | 接口契约            | capacity 以字符计、默认 N、被移后为空、自移动 no-op | capacity 以元素计、被移后 valid、`noexcept` 传播       |
+| 构造契约            | 长度构造按 n 字节、允许内嵌 `'\0'`；填充构造 count-first；`n==0` 仍要求源非空 | 容器 count/value 与迭代器区间构造；契约先于实现 |
 | 整数与边界          | `kMaxCapacity`、先判断后计算、`length_error` | `max_size`、`difference_type`、size 算术               |
 | const 正确性        | const 重载返回 `const char&`，非 const 返回 `char&`；const 对象不可写 | 容器 const 访问器/迭代器；不从 const 接口泄露可变引用 |
 | 指针比较与来源      | 别名检测用 `std::less<const char*>`，不用内置 `<`；优先用释放顺序消除检测 | 迭代器/缓冲区归属判断；跨对象指针关系运算不可移植 |
@@ -172,7 +173,7 @@ ctest --preset linux-ninja
 
 ## A7. ADR 与活文档
 
-- 每个非显然取舍写进 [teaching-plan.md](teaching-plan.md) §3（结论 + 一句话理由，D1–D18）；
+- 每个非显然取舍写进 [teaching-plan.md](teaching-plan.md) §3（结论 + 一句话理由，D1–D19）；
 - 语义变更（如 capacity 口径）要在依赖功能之前完成，并在同一个 commit 更新代码、测试、文档；
 - 允许实现比标准更强的契约（被移后为空、`shrink_to_fit` 绑定），前提是注释写清、测试钉死；
 - 笔记、README 不复制 ADR 表格；用“链接 + 映射”表达引用，避免两处维护造成漂移；
@@ -333,7 +334,7 @@ ctest --preset linux-ninja
 
 **String 落点**：
 
-- C 串构造、拷贝构造、拷贝赋值、C 串赋值共享“按长度建立内容”的逻辑，统一走 `assign_from(src, n)`；构造/赋值失败时对象不变，自引用 C 串用 `memmove`。
+- C 串构造、带长度构造、拷贝构造、拷贝赋值、C 串赋值共享“按长度建立内容”的逻辑，统一走 `assign_from(src, n)`；构造/赋值失败时对象不变，自引用 C 串用 `memmove`。填充构造的源不是字符区间，复用 `reserve` + 填充，不为它硬套 `assign_from`。
 - 移动构造与移动赋值共享“转移缓冲 + 重置源”的 7 行；当前保留少量重复，换取四象限分派直观、无临时对象。若未来重复扩大，再考虑 `take_from` 或 move-and-swap。
 - `reallocate` 与 `append_impl` 不强行合并：append 有自引用和融合式分配，语义与 reallocate 不同；合并会引入额外条件分支，反而更难审查。
 - 判断标准：重复的是“契约”还是“巧合”？契约相同 → 抽；只是代码形状相似 → 先保留。
@@ -379,14 +380,19 @@ capacity_  → 可容纳字符数（不含 '\0'）；缓冲字节数 = capacity_
 - `capacity()` 返回**可容纳字符数，不含 `'\0'`**，与 `std::string` 同口径；
 - 缓冲字节数 = `capacity() + 1`；
 - 默认构造 `capacity() == kLocalCapacity`（SSO）；std 的 15/22 是实现值，不是契约；
+- 构造容量：长度为 n 的构造（C 串/拷贝/带长度/填充）容量 = `max(n,N)`；`n<=N` 用 local，`n>N` 堆容量精确为 n；
 - `size() <= capacity()`；`size() == capacity()` 是合法的“满”状态；
 - `capacity_ == kLocalCapacity` 表示 local 模式；`> kLocalCapacity` 表示 heap 模式；不存在 `< kLocalCapacity` 的容量；
 - 统一口径后，`reserve(n)` 的 `n`、`capacity()`、`size()` 全用字符单位，不需要每处记得 ±1。
 
-## C3. 构造、析构与拷贝（D13 / D18）
+## C3. 构造、析构与拷贝（D13 / D18 / D19）
 
 - 默认构造：SSO 空串，`capacity_ = kLocalCapacity`，不分配；`local_buf_[0] = '\0'`；
 - 从 C 字符串构造：`n = strlen(s)`；`n <= kLocalCapacity` 走 local（容量 N），否则堆容量 = n；`s != nullptr`；
+- 带长度构造：`String(const char* s, std::size_t n)`；前置 `s != nullptr`，且 `[s, s+n)` 有效（`n == 0` 时 `s` 仍须非空）；按恰好 n 字节拷贝，允许内嵌 `'\0'`，不要求源以 `'\0'` 结尾；`n == 0` 构造空串；容量 `max(n, N)`；`n > kMaxCapacity` 抛 `length_error`。实现用 `if (n > 0) assign_from(s, n);`，`n == 0` 直接得到默认空串；该分支不是 `nullptr` 合法化的依据——`n == 0` 时 `s` 仍须非空；
+- 填充构造：`String(std::size_t n, char ch)`；参数顺序对齐 `std::basic_string(size_type, charT)`；`n == 0` 为空串；`reserve(n)` 后填充、补 `'\0'`，最后写 `size_ = n`；容量 `max(n, N)`；`reserve` 是唯一可能抛的调用，之后不抛；
+- 构造路径：C 串构造与拷贝构造保留现有实现，不委托长度构造；新增构造复用 `assign_from`（填充构造复用 `reserve` + 填充），不引入 `construct_from`；
+- 构造失败：委托到 `String()` 后外层构造体抛异常时，完整对象析构会被调用；长度构造的失败点是 `assign_from` 的 `new`，填充构造的失败点是 `reserve`；两者都在修改对象前抛出，析构看到 local 模式，不泄漏；
 - 拷贝构造：先默认构造，再 `assign_from(other.c_str(), other.size_)`；按 size 最小分配——`size <= N` 留在 local（容量 N），否则堆容量 = size，**不继承源的空闲容量**；
 - 析构：`heap` 模式 `delete[] heap_buf_`；local 模式不释放；`noexcept`；
 - 拷贝赋值（**容量策略感知**）：
@@ -476,6 +482,7 @@ append 需要扩容时：
 ## C7. API 设计细节
 
 - `String(const char* s)` 与 `std::string` 一致，**不加 `explicit`**，允许 `String s = "abc";`；代价是隐式转换，需在文档中说明；
+- `String(const char*, std::size_t)` 与 `String(std::size_t, char)` 同样不加 `explicit`；后者 count-first 与 std 一致；`String('x', 3)` 会按整数转换命中填充构造（`'x'→size_t`、`3→char`），属调用方错误；`String(0, 0)` 会二义，测试里避免（std 的可用性依赖实现细节，不是可移植契约）；`String(nullptr, 0)` 违反前置，不测试；
 - `operator=(const char*)` 与 `operator=(const String&)`、`operator=(String&&)` 三者并存：左值走拷贝、临时量走移动、C 字符串走 `assign_from`；C 字符串指向自身缓冲时用 `memmove`；
 - `operator=` 返回 `String&`；链式赋值 `a = b = c` 的外层是拷贝（返回值是左值）；
 - `swap(String&) noexcept`：交换内容、size、capacity；四象限分派；自交换显式守卫；`std::swap` 由移动构造 + 两次移动赋值组成；
@@ -494,8 +501,11 @@ append 需要扩容时：
 | shrink_to_fit    | 短串→N；长串堆 cap=size         | 非约束请求             | 我们绑定更强，但结果不是 `capacity==size` 一律成立 |
 | 移动代价         | 构造/赋值都零分配、`noexcept`   | SSO 下通常零分配       | 直接分派，不经过 swap        |
 | 容量增长         | 2×（从 N 或堆容量起）           | 实现相关（1.5×/2×）    | 两者都满足均摊 O(1)          |
+| `String(s,n)`    | 恰好 n 字节，允许内嵌 `'\0'`；`n==0` 空串，`s` 仍须非空 | 同；标准要求 `s` 指向至少 n 个元素，`nullptr/0` 非正式保证 | 不把实现的 nullptr 容忍当契约 |
+| `String(n,ch)`   | count-first；容量 `max(n,N)`    | count-first；容量至少 n | 参数顺序对齐 std；容量按构造最小 |
+| 构造容量         | `max(n,N)`（N=15）              | 至少 n，实现可多给     | 我们绑定最小容量             |
 
-**结论**：向 std 对齐的是**契约与单位**；不要对齐**实现现状**（SSO 容量、reserve 精确性、moved-from 形状）。
+**结论**：向 std 对齐的是**契约与单位**；不要对齐**实现现状**（SSO 容量、reserve 精确性、moved-from 形状、`nullptr/0` 容忍）。
 
 ## C9. String 专项事故案例
 
@@ -505,6 +515,7 @@ append 需要扩容时：
 | `memcpy` 越界读               | `reallocate` 里按 `new_capacity + 1` 拷旧缓冲，而不是 `size_ + 1` | 先修长度；ASan 在两端抓到（普通构建全绿）          |
 | 忘记 `delete[]` 只在 Linux 报 | MSVC ASan 没有 LeakSanitizer                                      | Linux ASan 做泄漏门禁；Windows 用 CRT 调试堆       |
 | capacity 差 1                 | 口径混用（含/不含 `'\0'`）                                        | 统一为字符数；缓冲 = capacity+1；不变量 + 测试     |
+| 填充构造 size 未更新          | `reserve` + `memset` 后忘记写 `size_`；`size()==0` 但缓冲有内容   | 填充成功后立即 `size_ = n`；测试逐 n 检查 size/内容/拷贝构造 |
 | 自移动后对象被清空            | 移动赋值缺守卫；自移动时执行了清空源                              | 守卫放在移动赋值入口                               |
 | 赋值后容量丢失                | 临时量触发了移动赋值                                              | 明确值类别；容量策略测试                           |
 | 扩容后读到旧指针              | `c_str()`/迭代器失效                                              | 文档化失效规则；白盒测试注明                       |
@@ -516,6 +527,7 @@ append 需要扩容时：
 ## C10. String 测试清单
 
 - 构造：默认（SSO，`capacity()==N`）、空串、短串、长串、任意 C 字符串（`nullptr` 是前置条件违反，不测）；SSO 边界 `N-1/N/N+1/N+2` 的构造/copy/move；
+- 带长度/填充构造：`String(s,n)` 的 `n==0`（`s` 非空；`nullptr` 是前置违反，不测）、截断、`n==strlen`、源不以 `'\0'` 结尾、n 含源结尾 `'\0'`、内嵌/全 `'\0'`、`N-1/N/N+1/N+2`、长串；`String(n,ch)` 的 `n==0`、边界、逐字节、全 `'\0'`、拷贝构造；构造后同时断言 `size()`、`c_str()[size_]`、`memcmp`，填充构造尤其防“只填充没设 `size_`”；
 - 拷贝：深拷贝、容量策略（本地/本地、堆/堆、短→长、长→短）、短内容堆串（`reserve` 后 size 仍小）的拷贝构造/赋值、自赋值、链式、空串；C 字符串指向自身缓冲的赋值；
 - 移动：源 local/heap、短内容堆串、堆→堆、源为空、源可复用、自移动 no-op、链式移动、`std::vector<String>` 扩容；移动后源 `capacity()==N` 是实现值，不是契约；
 - 容量：默认 `capacity()==N`；`reserve(n<=N)` no-op；`reserve(N+1)` 精确分配；`shrink_to_fit` 短串→N、长串→size、二次 no-op；`reserve(SIZE_MAX)` 抛 `length_error` 且对象不变；`push_back`/`append` 从 N→N+1 的 SSO/堆边界；
@@ -588,6 +600,7 @@ append 需要扩容时：
 - [ ] 按值返回时，返回的是局部对象/参数本身（可省略/移动），而不是返回 `T&` 表达式导致多一次拷贝？
 - [ ] 相同功能是否抽成了 helper/统一入口？抽象是否服务不变量和可读性，而不是单纯为去重？（B13）
 - [ ] 长度/容量单位统一吗？结尾符只在实现内部吗？
+- [ ] 带长度构造是否按 n 字节而不是 C 串语义？`n == 0` 时 `s != nullptr` 的前置写清了吗？填充构造是否在填充后设置 `size_`？
 - [ ] 所有算术在溢出前判断了吗？超限抛 `length_error` 了吗？
 - [ ] const 访问器是否只返回 `const` 引用？非 const 对象才暴露可写引用吗？
 - [ ] 指针归属/别名判断是否避免了跨对象内置 `<`？能否用操作顺序消除检测？
@@ -613,6 +626,7 @@ append 需要扩容时：
 | heap-buffer-overflow（读） | `memcpy` 长度用了新容量而非 `size_+1` | 注释写清拷贝契约；ASan 四套         |
 | 只在 Linux 报泄漏          | MSVC ASan 无 LSan                     | Linux ASan 门禁；Windows CRT 调试堆 |
 | capacity 差 1              | 含/不含 `'\0'` 的口径混用             | 统一字符口径；缓冲 = capacity+1     |
+| `size()==0` 但数据有内容   | 填充构造漏设 `size_`                  | 构造后立即设 `size_`；逐 n 测 size/内容/拷贝 |
 | 静默的错误容量             | 无符号乘法先回绕再比较                | 先判断后计算；`kMaxCapacity`        |
 | 自移动后对象为空           | 移动赋值缺守卫                        | 守卫放在移动赋值入口                |
 | 赋值后容量丢失             | 临时量触发移动赋值                    | 明确值类别；容量策略测试            |
@@ -645,13 +659,14 @@ append 需要扩容时：
 | D16  | 自引用追加：融合式分配与内嵌 `'\0'`    | C5 / C11     |
 | D17  | SSO 存储与模式判别                     | C1 / C2      |
 | D18  | SSO 下的拷贝、赋值与交换               | C3 / C7 / C10 |
+| D19  | 带长度构造与填充构造                   | C3 / C7 / C8 / C10 |
 
 完整记录（背景、理由、日期）见 [teaching-plan.md](teaching-plan.md) §3；
 若本笔记与 ADR 冲突，以 ADR 为准。
 
 ## D5. 参考
 
-- [teaching-plan.md](teaching-plan.md)：课程进度与 D1–D18 决策记录
+- [teaching-plan.md](teaching-plan.md)：课程进度与 D1–D19 决策记录
 - [AGENTS.md](../AGENTS.md)：构建入口、代码规范、提交与 AI 协作红线
 - [string.hpp](../stl/include/stl/string.hpp)：契约与不变量
 - [string.cpp](../stl/src/string.cpp)：RAII、拷贝/移动、容量管理、访问与追加实现
