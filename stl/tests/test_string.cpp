@@ -23,6 +23,9 @@ constexpr char kLongRawStr[] =
     "Life is like the ocean; only those with a strong will can reach the other shore.";
 constexpr unsigned kLongRawStrLength = sizeof(kLongRawStr) - 1;
 
+// 白盒：SSO，默认构造容量为本地容量
+const std::size_t kLocalCapacity = stl::String{}.capacity();
+
 static void check_bytes(const std::vector<char>& actual, const std::vector<char>& expected)
 {
     CHECK_EQ(actual.size(), expected.size());
@@ -57,8 +60,15 @@ static void test_from_c_string_copies_content()
     CHECK(std::strcmp(t.c_str(), "abc") == 0);
 }
 
+// 用例 1：默认构造后 capacity() >= 1（SSO）
+static void test_default_constructed_capacity_bigger_than_zero()
+{
+    stl::String s;
+    CHECK(s.capacity() >= 1);
+}
+
 // 用例 2：默认构造后 c_str()[0] == '\0'
-static void test_default_constructed_capacity_zero_byte_is_zero()
+static void test_default_constructed_content_of_index_zero_is_zero()
 {
     stl::String s;
     CHECK(s.c_str() != nullptr);
@@ -216,18 +226,83 @@ static void test_copy_assignment(const char* raw, const char* raw_initial = "")
 
 static void test_self_copy_assignment(const char* raw)
 {
-    stl::String s(raw);
-    CHECK(std::strcmp(s.c_str(), raw) == 0);  // 确保内容已更新为 raw
+    // 自赋值，no-op
+    {
+        stl::String s(raw);
+        CHECK(std::strcmp(s.c_str(), raw) == 0);  // 确保内容已更新为 raw
 
-    auto size = s.size();
-    auto capacity = s.capacity();
-    auto ptr = s.c_str();
+        auto size = s.size();
+        auto capacity = s.capacity();
+        auto ptr = s.c_str();
 
-    s = s;
-    CHECK_EQ(s.size(), size);
-    CHECK_EQ(s.capacity(), capacity);
-    CHECK_EQ(s.c_str(), ptr);
-    CHECK(std::strcmp(s.c_str(), raw) == 0);  // 内容不变
+        s = s;
+        CHECK_EQ(s.size(), size);
+        CHECK_EQ(s.capacity(), capacity);
+        CHECK_EQ(s.c_str(), ptr);
+        CHECK(std::strcmp(s.c_str(), raw) == 0);
+    }
+
+    // 从自身指针赋值，内存重叠，验证安全
+    {
+        stl::String s(raw);
+        CHECK(std::strcmp(s.c_str(), raw) == 0);  // 确保内容已更新为 raw
+
+        auto size = s.size();
+        auto capacity = s.capacity();
+        auto ptr = s.c_str();
+
+        s = s.c_str();
+        CHECK_EQ(s.size(), size);
+
+        // 白盒：容量足够时复用缓冲
+        CHECK_EQ(s.capacity(), capacity);
+        CHECK_EQ(s.c_str(), ptr);
+
+        CHECK(std::strcmp(s.c_str(), raw) == 0);
+    }
+
+    // 试图通过指向后 2/3 内容的指针提取内容赋值到自身，这时内存存在重叠，必须验证安全
+    {
+        stl::String s(raw);
+        CHECK(std::strcmp(s.c_str(), raw) == 0);  // 确保内容已更新为 raw
+
+        auto size = s.size();
+        auto capacity = s.capacity();
+        auto ptr = s.c_str();
+
+        // 长度不小于 3 才可验证
+        if (size >= 3) {
+            auto k = size / 3;
+
+            s = (s.c_str() + k);
+
+            CHECK_EQ(s.size(), size - k);
+
+            // 白盒：容量足够时复用缓冲
+            CHECK_EQ(s.capacity(), capacity);
+            CHECK_EQ(s.c_str(), ptr);
+
+            CHECK(std::strcmp(s.c_str(), raw + k) == 0);
+        }
+        // 长度小于 3 需额外构造验证
+        else {
+            s = "123456789";
+            CHECK(std::strcmp(s.c_str(), "123456789") == 0);
+
+            capacity = s.capacity();
+            ptr = s.c_str();
+
+            s = (s.c_str() + 3);
+
+            CHECK_EQ(s.size(), 9 - 3);
+
+            // 白盒：容量足够时复用缓冲
+            CHECK_EQ(s.capacity(), capacity);
+            CHECK_EQ(s.c_str(), ptr);
+
+            CHECK(std::strcmp(s.c_str(), "456789") == 0);
+        }
+    }
 }
 
 static void test_chained_copy_assignment(const char* raw)
@@ -276,36 +351,79 @@ static void test_empty_copy_construction_and_assignment()
 
 static void test_swap()
 {
-    // 长短交换
+    auto f = [](const char* raw1, const char* raw2) {
+        stl::String s1(raw1);
+        auto size1 = s1.size();
+        auto capacity1 = s1.capacity();
+        auto ptr1 = s1.c_str();
+
+        stl::String s2(raw2);
+        auto size2 = s2.size();
+        auto capacity2 = s2.capacity();
+        auto ptr2 = s2.c_str();
+
+        s1.swap(s2);
+
+        CHECK_EQ(s1.size(), size2);
+        CHECK_EQ(s1.capacity(), capacity2);
+        CHECK(std::strcmp(s1.c_str(), raw2) == 0);
+        CHECK_EQ(s2.size(), size1);
+        CHECK_EQ(s2.capacity(), capacity1);
+        CHECK(std::strcmp(s2.c_str(), raw1) == 0);
+
+        // 检查指针
+        // 白盒：堆缓冲易主/本地缓冲地址稳定
+        if (capacity1 <= kLocalCapacity) {
+            if (capacity2 <= kLocalCapacity) {
+                CHECK_EQ(s1.c_str(), ptr1);
+                CHECK_EQ(s2.c_str(), ptr2);
+            }
+            else {
+                CHECK_EQ(s1.c_str(), ptr2);
+                CHECK(s2.c_str() != ptr2);
+            }
+        }
+        else {
+            if (capacity2 <= kLocalCapacity) {
+                CHECK_EQ(s2.c_str(), ptr1);
+                CHECK(s1.c_str() != ptr1);
+            }
+            else {
+                CHECK_EQ(s1.c_str(), ptr2);
+                CHECK_EQ(s2.c_str(), ptr1);
+            }
+        }
+    };
+
+    // swap 四象限测试
+    f("123456", "abcdefgh");
+    f(kShortRawStr, kLongRawStr);
+    f(kLongRawStr, kShortRawStr);
+    f("012345678901234567890123456789012345678901234567890123456789",
+      "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz");
+
+    // 空/非空测试
+    f("", kShortRawStr);
+    f(kShortRawStr, "");
+
+    // 自交换
     stl::String s1(kShortRawStr);
     auto size1 = s1.size();
     auto capacity1 = s1.capacity();
+    s1.swap(s1);
+    CHECK_EQ(s1.size(), size1);
+    CHECK_EQ(s1.capacity(), capacity1);
+    CHECK(std::strcmp(s1.c_str(), kShortRawStr) == 0);
 
     stl::String s2(kLongRawStr);
     auto size2 = s2.size();
     auto capacity2 = s2.capacity();
-
-    s1.swap(s2);
-    CHECK_EQ(s1.size(), size2);
-    CHECK_EQ(s1.capacity(), capacity2);
-    CHECK(std::strcmp(s1.c_str(), kLongRawStr) == 0);
-    CHECK_EQ(s2.size(), size1);
-    CHECK_EQ(s2.capacity(), capacity1);
-    CHECK(std::strcmp(s2.c_str(), kShortRawStr) == 0);
-
-    // 自交换
-    stl::String s("abcdefg");
-    auto size = s.size();
-    auto capacity = s.capacity();
-    s.swap(s);
-    CHECK_EQ(s.size(), size);
-    CHECK_EQ(s.capacity(), capacity);
-    CHECK(std::strcmp(s.c_str(), "abcdefg") == 0);
+    s2.swap(s2);
+    CHECK_EQ(s2.size(), size2);
+    CHECK_EQ(s2.capacity(), capacity2);
+    CHECK(std::strcmp(s2.c_str(), kLongRawStr) == 0);
 }
 
-// 注：移动用例中的 c_str() 指针断言是白盒验证——证明“缓冲区易主、零拷贝”。
-// M8 引入 SSO 后，短串移动不再有堆指针易主（dst.c_str() == ptr 仅在源串使用堆缓冲时成立）；
-// 届时按“源是否走堆”分支改写或删除指针断言，size()/empty()/内容等契约断言保持不变。
 static_assert(std::is_nothrow_move_constructible_v<stl::String>);
 static void test_move_constructor(const char* raw)
 {
@@ -318,15 +436,17 @@ static void test_move_constructor(const char* raw)
     stl::String dst(std::move(src));
 
     // 检查移动后的目标
-    CHECK_EQ(dst.c_str(), ptr);  // 白盒：dst 直接接管源的堆缓冲
+    if (capacity > kLocalCapacity)  // 白盒：原本为堆缓冲时，dst 直接接管源的堆缓冲
+        CHECK_EQ(dst.c_str(), ptr);
     CHECK_EQ(dst.capacity(), capacity);
     CHECK_EQ(dst.size(), size);
     CHECK(dst.size() <= dst.capacity());
     CHECK(std::strcmp(dst.c_str(), raw) == 0);
 
-    // 检查移动后的源：空串且不再指向原缓冲区
+    // 检查移动后的源
     CHECK(src.c_str() != nullptr);
-    CHECK(src.c_str() != ptr);
+    if (capacity > kLocalCapacity)  // 白盒：原本为堆缓冲时，空串不再指向原缓冲区
+        CHECK(src.c_str() != ptr);
     CHECK(src.empty());
     CHECK(src.size() == 0);
     CHECK(src.size() <= src.capacity());
@@ -356,15 +476,17 @@ static void test_move_assignment(const char* raw, const char* raw_initial = "")
     dst = std::move(src);
 
     // 检查移动后的目标
-    CHECK_EQ(dst.c_str(), ptr);  // 白盒：dst 直接接管源的堆缓冲
+    if (capacity > kLocalCapacity)  // 白盒：源原本为堆缓冲时，目标指向原本的堆
+        CHECK_EQ(dst.c_str(), ptr);
     CHECK_EQ(dst.capacity(), capacity);
     CHECK_EQ(dst.size(), size);
     CHECK(dst.size() <= dst.capacity());
     CHECK(std::strcmp(dst.c_str(), raw) == 0);
 
-    // 检查移动后的源：空串且不再指向原缓冲区
+    // 检查移动后的源
     CHECK(src.c_str() != nullptr);
-    CHECK(src.c_str() != ptr);
+    if (capacity > kLocalCapacity)  // 白盒：源原本为堆缓冲时，空串不再指向原缓冲区
+        CHECK(src.c_str() != ptr);
     CHECK(src.empty());
     CHECK(src.size() == 0);
     CHECK(src.size() <= src.capacity());
@@ -597,7 +719,7 @@ static void test_reserve(const char* initial_raw)
     auto old_capacity = s.capacity();
     auto old_size = s.size();
 
-    s.reserve(old_size + 95);  // + 95，保证若今后做了 SSO 则必跳出 SSO 栈内存，触发 capacity 改变
+    s.reserve(old_size + 95);  // + 95，保证跳出 SSO 栈内存，触发 capacity 改变
 
     CHECK(s.capacity() > old_capacity);
 
@@ -620,11 +742,11 @@ static void test_reserve(const char* initial_raw)
     CHECK(s.c_str() != ptr);  // ptr 已悬垂
 
     // 检查内容
-    char* target_raw = new char[old_size + 95 + 1 + 1];
-    std::memcpy(target_raw, initial_raw, old_size);
-    std::memcpy(target_raw + old_size, test_chars, 95);
-    std::memcpy(target_raw + old_size + 95, "1", 1 + 1);
-    CHECK(std::strcmp(s.c_str(), target_raw) == 0);
+    std::vector<char> target(old_size + 95 + 1 + 1);
+    std::memcpy(target.data(), initial_raw, old_size);
+    std::memcpy(target.data() + old_size, test_chars, 95);
+    std::memcpy(target.data() + old_size + 95, "1", 1 + 1);
+    CHECK(std::strcmp(s.c_str(), target.data()) == 0);
 
     // no-op 测试
     capacity = s.capacity();
@@ -637,13 +759,12 @@ static void test_reserve(const char* initial_raw)
         CHECK_EQ(s.capacity(), capacity);
         CHECK_EQ(s.c_str(), ptr);
     }
-
-    delete[] target_raw;
 }
 
 static void test_reserve_overflow()
 {
     stl::String s("abc");
+    auto cap = s.capacity();
 
     bool threw = false;
     try {
@@ -656,30 +777,315 @@ static void test_reserve_overflow()
     CHECK(threw);
     CHECK_EQ(s.size(), 3U);
     CHECK(std::strcmp(s.c_str(), "abc") == 0);
-    CHECK_EQ(s.capacity(), 3U);  // 失败后对象不变（强异常保证）
+    CHECK_EQ(s.capacity(), cap);  // 失败后对象不变（强异常保证）
 }
 
 static void test_shrink_to_fit(const char* raw)
 {
     stl::String s(raw);
-    auto size = s.size();
+    const std::size_t size = s.size();
 
+    // 暂存
+    std::vector<char> v(size + 1);
+    std::memcpy(v.data(), raw, size + 1);
+
+    // 扩容
     s.reserve(s.capacity() + 100);
-    CHECK(s.size() == size);
-    CHECK(s.size() < s.capacity());
-    CHECK(std::strcmp(s.c_str(), raw) == 0);
+    const std::size_t old_cap = s.capacity();
 
     // 压缩
     s.shrink_to_fit();
-    CHECK(s.size() == size);
-    CHECK(s.size() == s.capacity());
-    CHECK(std::strcmp(s.c_str(), raw) == 0);
+    CHECK_EQ(s.size(), size);
+    CHECK(s.capacity() >= s.size());
+    CHECK(s.capacity() < old_cap);
+    CHECK(std::memcmp(s.c_str(), v.data(), size + 1) == 0);
 
-    // no-op
+    // 二次调用必须是 no-op
+    const std::size_t cap2 = s.capacity();
+    const char* ptr2 = s.c_str();
     s.shrink_to_fit();
-    CHECK(s.size() == size);
-    CHECK(s.size() == s.capacity());
-    CHECK(std::strcmp(s.c_str(), raw) == 0);
+    CHECK_EQ(s.capacity(), cap2);
+    CHECK_EQ(s.c_str(), ptr2);  // 白盒：no-op 时指针稳定
+
+    // 长串额外断言（白盒：kLongRawStr 长度 > 本地容量）
+    if (size > kLocalCapacity)
+        CHECK_EQ(s.capacity(), s.size());
+}
+
+static void test_sso_boundary()
+{
+    auto f1 = [](std::size_t n) {
+        // 构造测试串
+        std::vector<char> str(n + 1, 'a');
+        str[n] = '\0';
+
+        // 定义检查函数：根据 kLocalCapacity 边界检查构造后的内容
+        auto check_construction = [&str, &n](const stl::String& s) {
+            if (n <= kLocalCapacity)
+                CHECK_EQ(s.capacity(), kLocalCapacity);
+            else
+                CHECK_EQ(s.capacity(), n);
+
+            CHECK_EQ(s.size(), n);
+            CHECK_EQ(s.c_str()[s.size()], '\0');
+            CHECK(std::memcmp(s.c_str(), str.data(), s.size()) == 0);
+        };
+
+        // 从 C-String 构造
+        stl::String s1(str.data());
+        check_construction(s1);
+
+        // 拷贝构造
+        stl::String s2(s1);
+        check_construction(s2);
+
+        // 拷贝赋值到默认对象
+        stl::String s3;
+        s3 = s1;
+        check_construction(s3);
+
+        // 移动构造
+        stl::String src1(str.data());
+        stl::String dst1(std::move(src1));
+        check_construction(dst1);
+        CHECK_EQ(src1.capacity(), kLocalCapacity);
+        CHECK_EQ(src1.size(), 0U);
+        CHECK_EQ(src1.c_str()[0], '\0');
+
+        // 移动赋值
+        stl::String src2(str.data());
+        stl::String dst2;
+        dst2 = std::move(src2);
+        check_construction(dst2);
+        CHECK_EQ(src2.capacity(), kLocalCapacity);
+        CHECK_EQ(src2.size(), 0U);
+        CHECK_EQ(src2.c_str()[0], '\0');
+
+        // reserve
+        stl::String s_empty;
+        const char* ptr_empty = s_empty.c_str();
+        CHECK_EQ(s_empty.capacity(), kLocalCapacity);
+        s_empty.reserve(n);
+        if (n <= kLocalCapacity) {  // no-op
+            CHECK_EQ(s_empty.capacity(), kLocalCapacity);
+            CHECK(s_empty.c_str() == ptr_empty);
+        }
+        else {  // 精确分配
+            CHECK_EQ(s_empty.capacity(), n);
+            CHECK(s_empty.c_str() != ptr_empty);
+        }
+
+        // shrink_to_fit
+        stl::String s;
+        const char* local_ptr = s.c_str();  // 记录本地缓冲的地址
+        s = str.data();
+        s.reserve(std::max(n, kLocalCapacity) + 1);  // 构造堆串
+        const char* heap_ptr = s.c_str();
+        s.shrink_to_fit();
+        CHECK(s.c_str() != heap_ptr);
+        if (n <= kLocalCapacity) {  // 迁移到本地
+            CHECK_EQ(s.capacity(), kLocalCapacity);
+            CHECK(s.c_str() == local_ptr);
+        }
+        else {  // 保持堆
+            CHECK_EQ(s.capacity(), n);
+            CHECK(s.c_str() != local_ptr);
+        }
+        CHECK_EQ(s.size(), n);
+        CHECK_EQ(s.c_str()[s.size()], '\0');
+        CHECK(std::memcmp(s.c_str(), str.data(), n) == 0);
+    };
+
+    // 测试 构造、赋值、reserve、shrink_to_fit 边界
+    f1(kLocalCapacity - 1);
+    f1(kLocalCapacity);
+    f1(kLocalCapacity + 1);
+    f1(kLocalCapacity + 2);
+
+    // 测试 swap 边界
+    {
+        std::vector<char> local_str(kLocalCapacity + 1, 'a');
+        local_str[kLocalCapacity] = '\0';
+        std::vector<char> heap_str(kLocalCapacity + 1 + 1, 'a');
+        heap_str[kLocalCapacity + 1] = '\0';
+
+        stl::String s1(local_str.data());
+        auto size1 = s1.size();
+        auto cap1 = s1.capacity();
+
+        stl::String s2(heap_str.data());
+        auto size2 = s2.size();
+        auto cap2 = s2.capacity();
+        auto ptr2 = s2.c_str();
+
+        s1.swap(s2);
+
+        CHECK_EQ(s1.c_str(), ptr2);
+        CHECK_EQ(s1.capacity(), cap2);
+        CHECK_EQ(s1.size(), size2);
+        CHECK_EQ(s1.c_str()[s1.size()], '\0');
+        CHECK(std::memcmp(s1.c_str(), heap_str.data(), s1.size()) == 0);
+
+        CHECK(s2.c_str() != ptr2);
+        CHECK_EQ(s2.capacity(), cap1);
+        CHECK_EQ(s2.size(), size1);
+        CHECK_EQ(s2.c_str()[s2.size()], '\0');
+        CHECK(std::memcmp(s2.c_str(), local_str.data(), s2.size()) == 0);
+    }
+
+    // 构造 push_back 和 append 的检查串
+    std::vector<char> check_str(kLocalCapacity + 1 + 1, 'a');
+    check_str[kLocalCapacity + 1] = '\0';
+
+    auto f2 = [&check_str](void (*op)(stl::String&)) {
+        stl::String s;
+        const char* local_ptr = s.c_str();
+        CHECK_EQ(s.capacity(), kLocalCapacity);
+        // 0 -> 1 -> ... -> kLocalCapacity，不触发堆分配
+        for (std::size_t i = 0; i < kLocalCapacity; ++i) {
+            op(s);
+            CHECK_EQ(s.capacity(), kLocalCapacity);
+            CHECK_EQ(s.c_str(), local_ptr);
+            CHECK_EQ(s.size(), i + 1);
+            CHECK_EQ(s.c_str()[s.size()], '\0');
+            CHECK(std::memcmp(s.c_str(), check_str.data(), i + 1) == 0);
+        }
+        // kLocalCapacity -> kLocalCapacity + 1，触发堆分配
+        op(s);
+        CHECK(s.capacity() > kLocalCapacity);
+        CHECK(s.c_str() != local_ptr);
+        CHECK_EQ(s.size(), kLocalCapacity + 1);
+        CHECK_EQ(s.c_str()[s.size()], '\0');
+        CHECK(std::memcmp(s.c_str(), check_str.data(), kLocalCapacity + 1) == 0);
+    };
+
+    // 测试 push_back 边界
+    f2([](stl::String& s) -> void { s.push_back('a'); });
+
+    // 测试 append 边界
+    f2([](stl::String& s) -> void { s.append("a"); });
+}
+
+static void test_sso_short_string_on_heap()
+{
+    stl::String src(kShortRawStr);
+    CHECK(src.size() <= kLocalCapacity);
+    src.reserve(kLocalCapacity + 10U);
+
+    // 定义检查函数：检查构造后的内容
+    auto check_construction = [&src](const stl::String& s) {
+        CHECK_EQ(s.size(), kShortRawStrLength);
+        CHECK_EQ(s.c_str()[s.size()], '\0');
+        CHECK(std::memcmp(s.c_str(), src.data(), kShortRawStrLength) == 0);
+    };
+
+    // 拷贝构造
+    {
+        stl::String dst(src);
+        CHECK(dst.capacity() == kLocalCapacity);
+        CHECK(dst.capacity() < src.capacity());
+        check_construction(dst);
+    }
+
+    // 拷贝赋值到本地目标
+    {
+        stl::String dst;
+        dst = src;
+        CHECK(dst.capacity() == kLocalCapacity);
+        CHECK(dst.capacity() < src.capacity());
+        check_construction(dst);
+    }
+
+    // 拷贝赋值到堆
+    {
+        stl::String dst;
+        dst.reserve(kLocalCapacity + 20U);
+        dst = src;
+        CHECK(dst.capacity() == kLocalCapacity + 20U);
+        check_construction(dst);
+    }
+
+    // 移动构造
+    {
+        stl::String s(kShortRawStr);
+        CHECK(s.size() <= kLocalCapacity);
+        s.reserve(kLocalCapacity + 10U);
+        const char* ptr = s.c_str();
+
+        stl::String dst(std::move(s));
+
+        CHECK_EQ(dst.c_str(), ptr);  // 源是堆，目标应接管指针
+        check_construction(dst);
+
+        CHECK(s.c_str() != ptr);
+        CHECK(s.size() == 0);
+    }
+
+    // 移动赋值（目标是本地缓冲）
+    {
+        stl::String s(kShortRawStr);
+        CHECK(s.size() <= kLocalCapacity);
+        s.reserve(kLocalCapacity + 10U);
+        const char* ptr = s.c_str();
+
+        stl::String dst;
+        dst = std::move(s);
+
+        CHECK_EQ(dst.c_str(), ptr);  // 源是堆，目标应接管指针
+        check_construction(dst);
+
+        CHECK(s.c_str() != ptr);
+        CHECK(s.size() == 0);
+    }
+
+    // 移动赋值（目标是堆缓冲）
+    {
+        stl::String s(kShortRawStr);
+        CHECK(s.size() <= kLocalCapacity);
+        s.reserve(kLocalCapacity + 10U);
+        const char* ptr = s.c_str();
+
+        stl::String dst;
+        dst.reserve(kLocalCapacity + 20U);
+        dst = std::move(s);
+
+        CHECK_EQ(dst.c_str(), ptr);  // 源是堆，目标应接管指针
+        check_construction(dst);
+
+        CHECK(s.c_str() != ptr);
+        CHECK(s.size() == 0);
+    }
+
+    // short-heap 与 local 进行 swap
+    {
+        stl::String s1("short-heap");
+        CHECK(s1.size() <= kLocalCapacity);
+        const char* s1_local_ptr = s1.c_str();
+
+        s1.reserve(kLocalCapacity + 10U);
+
+        auto size1 = s1.size();
+        auto cap1 = s1.capacity();
+        const char* s1_heap_ptr = s1.c_str();
+
+        stl::String s2("local");
+        CHECK(s2.size() <= kLocalCapacity);
+
+        auto size2 = s2.size();
+        auto cap2 = s2.capacity();
+
+        s1.swap(s2);
+
+        CHECK_EQ(s1.size(), size2);
+        CHECK_EQ(s1.capacity(), cap2);
+        CHECK_EQ(s1.c_str(), s1_local_ptr);  // 恢复为本地缓冲
+        CHECK(std::strcmp(s1.c_str(), "local") == 0);
+
+        CHECK_EQ(s2.size(), size1);
+        CHECK_EQ(s2.capacity(), cap1);
+        CHECK_EQ(s2.c_str(), s1_heap_ptr);  // 指针易主
+        CHECK(std::strcmp(s2.c_str(), "short-heap") == 0);
+    }
 }
 
 static_assert(
@@ -1829,12 +2235,18 @@ static void test_data_front_back()
 
 int main()
 {
+    // SSO 测试前提
+    CHECK(kLocalCapacity > 0);
+    CHECK(kShortRawStrLength <= kLocalCapacity);
+    CHECK(kLongRawStrLength > kLocalCapacity);
+
     // 测试示例
     test_default_constructed_is_empty();
     test_from_c_string_copies_content();
 
     // 测试构造
-    test_default_constructed_capacity_zero_byte_is_zero();
+    test_default_constructed_capacity_bigger_than_zero();
+    test_default_constructed_content_of_index_zero_is_zero();
     test_constructed_from_c_string_size_is_correct();
     test_size_is_never_greater_than_capacity();
     test_the_behavior_of_default_constructed_and_constructed_from_null_c_string_is_same();
@@ -1848,9 +2260,12 @@ int main()
     test_copy_constructor(kShortRawStr);
     test_copy_constructor(kLongRawStr);
 
-    test_copy_assignment(kLongRawStr, kShortRawStr);  // 短→长
-    test_copy_assignment(kShortRawStr, kLongRawStr);  // 长→短
+    test_copy_assignment(kShortRawStr, kShortRawStr);  // 本地→本地
+    test_copy_assignment(kLongRawStr, kLongRawStr);    // 堆→堆
+    test_copy_assignment(kLongRawStr, kShortRawStr);   // 短→长
+    test_copy_assignment(kShortRawStr, kLongRawStr);   // 长→短
 
+    test_self_copy_assignment("ab");
     test_self_copy_assignment(kShortRawStr);
     test_self_copy_assignment(kLongRawStr);
 
@@ -1873,6 +2288,7 @@ int main()
     test_move_assignment(kLongRawStr, "");            // 空→非空（长）
     test_move_assignment("", kShortRawStr);           // 非空（短）→空
     test_move_assignment("", kLongRawStr);            // 非空（长）→空
+    test_move_assignment(kLongRawStr, kLongRawStr);   // 堆→堆
 
     test_self_move_assignment(kShortRawStr);
     test_self_move_assignment(kLongRawStr);
@@ -1899,6 +2315,10 @@ int main()
     test_shrink_to_fit(kShortRawStr);
     test_shrink_to_fit(kLongRawStr);
     test_shrink_to_fit("");
+
+    // SSO 补充测试
+    test_sso_boundary();
+    test_sso_short_string_on_heap();
 
     // 测试下标访问与修改
     test_operator_subscript(kShortRawStr);

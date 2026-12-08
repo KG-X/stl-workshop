@@ -8,46 +8,78 @@ namespace stl {
 
 // 手写 STL 风格字符串
 //
-// 类不变量（任何时刻都成立，违反其一即为 bug）：
-//   1. data_ != nullptr；缓冲字节数 == capacity_ + 1（至少 1 个字节）
-//   2. data_[size_] == '\0'
-//   3. size_ <= capacity_     // 满了（size == capacity）是合法状态
-//   4. capacity_ 表示可容纳字符数（不含 '\0'），与 std::string 同口径
+// 单位：size()/capacity() 均为字符数，不含结尾 '\0'；data()/c_str() 始终以 '\0' 结尾。
+// 内容可包含内嵌 '\0'；C-String 接口按第一个 '\0' 截断。
+//
+// 失效：任何改变 size()/capacity() 的操作，以及 swap/移动，都会使迭代器、指针、引用失效；
+//       reserve(n <= capacity()) 和 [0, size()) 内的 data() 写入不失效。
+//
+// 异常：对 String 对象本身，可能分配的操作失败时提供强异常保证；涉及流的函数按各自契约。
+//       move/swap/析构/默认构造为 noexcept。
+//
+// 容量策略：拷贝构造只分配容纳内容所需的最小容量，拷贝赋值在目标容量足够时复用，不主动收缩。
+//
 class String {
 public:
-    // 构造
-    String();
-    String(const char* str);  // [str, '\0')，str != nullptr
+    // 构造空串
+    String() noexcept;
 
-    // 析构
-    ~String();
+    // 从 C-String 构造字符串
+    // 前置：str != nullptr。
+    // 范围：[str, '\0')
+    // 异常：可能抛 std::bad_alloc
+    String(const char* str);
 
-    // 拷贝
+    ~String() noexcept;
+
+    // 拷贝构造
+    // 异常：可能抛 std::bad_alloc。
     String(const String& other);
+
+    // 拷贝赋值
+    // 策略：容量足够时复用，否则按 other.size() 分配
+    // 异常：强异常保证
+    // 自拷贝赋值为 no-op
     String& operator=(const String& other);
-    String& operator=(const char* str);  // [str, '\0')，str != nullptr
+
+    // 从 C-String 赋值
+    // 前置：str != nullptr。
+    // 范围：[str, '\0')
+    // 策略：容量足够时复用，否则按 C-String 长度分配
+    // 异常：强异常保证
+    String& operator=(const char* str);
 
     // 移动
-    // 契约：移动后源对象变为空串
-    // 空串：size()==0，capacity() 不保证，c_str() 可安全当 C 字符串，整个对象可复用
+    // 移动后源对象为空串，可复用；capacity() 不保证
     // 自移动赋值为 no-op
-    String(String&&) noexcept;  // 当前设计：含一次 1 字节分配，若 OOM 则 terminate
-    String& operator=(String&&) noexcept;
+    String(String&& other) noexcept;
+    String& operator=(String&& other) noexcept;
 
-    // 容量管理
+    // 内容长度
     [[nodiscard]] std::size_t size() const noexcept;
     [[nodiscard]] bool empty() const noexcept;
-    [[nodiscard]] std::size_t capacity() const noexcept;  // 可容纳字符数（不含 '\0'）
-    void reserve(std::size_t n);  // n 为字符数，n <= capacity_ 时为 no-op；否则精确分配
-    void shrink_to_fit();         // capacity_ > size_ 时收缩到 capacity_ = size_
 
-    // 原始缓冲
-    // c_str() == data()，data()[size()] == '\0'。
-    // 仅 [0, size()) 可写；写 data()[size()] 会破坏不变量，属 UB。
+    // 可容纳字符数（不含 '\0'）；始终 >= size()
+    [[nodiscard]] std::size_t capacity() const noexcept;
+
+    // 扩容
+    // 策略：n <= capacity() 时 no-op，否则 capacity() == n（精确分配）
+    // 异常：超出实现上限抛 std::length_error；强异常保证
+    void reserve(std::size_t n);
+
+    // 尽量释放未使用的容量
+    void shrink_to_fit();
+
+    // 返回 C-String 指针
+    // 始终返回非空、以 '\0' 结尾的缓冲；data()[size()] == '\0'。
+    // 仅 [0, size()) 可写；禁止写 data()[size()]
     [[nodiscard]] const char* c_str() const noexcept;
     [[nodiscard]] char* data() noexcept;
     [[nodiscard]] const char* data() const noexcept;
 
+    // 交换两个字符串
+    // 包括：内容、size、capacity
+    // 注意：自交换 no-op
     void swap(String& other) noexcept;
 
     // 访问
@@ -125,18 +157,40 @@ public:
     [[nodiscard]] const char& back() const noexcept;
 
 private:
-    // 精确重分配：缓冲 new_capacity + 1 字节，拷贝 size_ + 1 字节（含 '\0'）；
-    // 前置条件：new_capacity >= size_；
-    // 异常等级：强异常保证，先分配后释放
+    // 不变量：
+    // - capacity_ == kLocalCapacity 时 local_buf_ 活跃；
+    //   capacity_ > kLocalCapacity 时 heap_buf_ 活跃；
+    // - 活跃缓冲至少有 capacity_ + 1 字节，且 data()[size_] == '\0'；
+    // - size_ <= capacity_；堆串的 capacity_ 永远 > kLocalCapacity；
+    // - 不读取非活跃 union 成员。
+
+    static constexpr std::size_t kLocalCapacity = 15;
+
+    [[nodiscard]] bool uses_local_buffer() const noexcept;
+
+    // 从 const char* 赋值，允许内嵌 '\0'
+    // 前置：src != nullptr
+    // 范围：[src, src + n)
+    // 允许 src 指向自身数据
+    void assign_from(const char* src, std::size_t n);
+
+    // 精确重分配缓冲 max(new_capacity, kLocalCapacity) + 1 字节
+    // 拷贝 min(size(), max(new_capacity, kLocalCapacity)) 字节，并补 '\0'
+    // 后置：capacity() == max(new_capacity, kLocalCapacity)
+    // 异常：超上限抛 std::length_error；失败时对象不变
     void reallocate(std::size_t new_capacity);
 
-    // 把 [src, src + n) 追加到末尾，统一处理“容量足够/需扩容”两条路径
+    // 追加 [src, src + n)；src 可以指向本对象的活跃缓冲；
+    // 超上限抛 std::length_error；强异常保证。
     void append_impl(const char* src, std::size_t n);
 
 private:
-    char* data_;            // 堆上数据（至少 1 byte）
-    std::size_t size_;      // 字符串长度（不含 '\0'）
-    std::size_t capacity_;  // 可容纳字符数（不含 '\0'）；缓冲字节数 = capacity_ + 1
+    union {
+        char* heap_buf_;                      // 堆缓冲
+        char local_buf_[kLocalCapacity + 1];  // 本地缓冲
+    };
+    std::size_t size_;      // 字符数，不含 '\0'
+    std::size_t capacity_;  // 可容纳字符数，不含 '\0'
 };
 
 // ---- 比较运算符 ----

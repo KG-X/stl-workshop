@@ -22,82 +22,54 @@ static inline std::size_t grow_capacity(std::size_t old_capacity)
         return kMaxCapacity;
 }
 
-String::String() : data_(new char[1]{'\0'}), size_(0), capacity_(0) {}
-
-String::String(const char* str)
+String::String() noexcept : size_(0), capacity_(kLocalCapacity)
 {
-    std::size_t size = std::strlen(str);
-    std::size_t capacity = size;  // 可容纳字符数（不含 '\0'）
-
-    // 分配内存（可能抛 bad_alloc）：缓冲字节数 = capacity + 1
-    data_ = new char[capacity + 1];
-
-    // 拷贝字符串（不含末尾'\0'）
-    std::memcpy(data_, str, size);
-
-    // 补末尾'\0'
-    data_[size] = '\0';
-
-    // 更新容量
-    size_ = size;
-    capacity_ = capacity;
+    local_buf_[0] = '\0';
 }
 
-String::~String()
+String::String(const char* str) : String()
 {
-    delete[] data_;
+    assign_from(str, std::strlen(str));
 }
 
-String::String(const String& other)
+String::~String() noexcept
 {
-    std::size_t new_size = other.size_;
-    std::size_t new_capacity = other.capacity_;
+    if (!uses_local_buffer())
+        delete[] heap_buf_;
+}
 
-    data_ = new char[new_capacity + 1];  // 缓冲字节数 = 可容纳字符数 + 1
-
-    std::memcpy(data_, other.data_, new_size + 1);
-
-    size_ = new_size;
-    capacity_ = new_capacity;
+String::String(const String& other) : String()
+{
+    assign_from(other.c_str(), other.size_);
 }
 
 String& String::operator=(const String& other)
 {
-    if (this == &other)
-        return *this;
-
-    std::size_t new_size = other.size_;
-    std::size_t new_capacity = other.capacity_;
-
-    if (capacity_ < new_capacity) {  // 容量不足，需重新分配
-        char* tmp_data =
-            new char[new_capacity + 1];  // 可能抛 bad_alloc，此时保证不先修改 this->data_
-        delete[] data_;
-        data_ = tmp_data;
-    }
-    else {  // 容量足够，复用
-        new_capacity = capacity_;
-    }
-
-    std::memcpy(data_, other.data_, new_size + 1);
-
-    size_ = new_size;
-    capacity_ = new_capacity;
+    if (this != &other)
+        assign_from(other.c_str(), other.size_);
 
     return *this;
 }
 
 String& String::operator=(const char* str)
 {
-    String tmp{str};
-    *this = tmp;  // 调用拷贝赋值，按照容量感知策略进行内存分配
-
+    assign_from(str, std::strlen(str));
     return *this;
 }
 
-String::String(String&& other) noexcept : String()
+String::String(String&& other) noexcept
 {
-    this->swap(other);
+    if (other.uses_local_buffer())
+        std::memcpy(local_buf_, other.local_buf_, other.size_ + 1);
+    else
+        heap_buf_ = other.heap_buf_;
+
+    size_ = other.size_;
+    capacity_ = other.capacity_;
+
+    other.local_buf_[0] = '\0';
+    other.size_ = 0;
+    other.capacity_ = kLocalCapacity;
 }
 
 String& String::operator=(String&& other) noexcept
@@ -105,10 +77,20 @@ String& String::operator=(String&& other) noexcept
     if (this == &other)
         return *this;
 
-    this->swap(other);
+    if (!uses_local_buffer())
+        delete[] heap_buf_;
 
+    if (other.uses_local_buffer())
+        std::memcpy(local_buf_, other.local_buf_, other.size_ + 1);
+    else
+        heap_buf_ = other.heap_buf_;
+
+    size_ = other.size_;
+    capacity_ = other.capacity_;
+
+    other.local_buf_[0] = '\0';
     other.size_ = 0;
-    other.data_[0] = '\0';
+    other.capacity_ = kLocalCapacity;
 
     return *this;
 }
@@ -142,57 +124,103 @@ void String::shrink_to_fit()
 
 const char* String::c_str() const noexcept
 {
-    return data_;
+    if (uses_local_buffer())
+        return local_buf_;
+    else
+        return heap_buf_;
 }
 
 char* String::data() noexcept
 {
-    return data_;
+    if (uses_local_buffer())
+        return local_buf_;
+    else
+        return heap_buf_;
 }
 
 const char* String::data() const noexcept
 {
-    return data_;
+    if (uses_local_buffer())
+        return local_buf_;
+    else
+        return heap_buf_;
 }
 
 void String::swap(String& other) noexcept
 {
-    // 注：自交换天然安全，无需守卫
+    if (this == &other)
+        return;
 
-    char* tmp_data = this->data_;
+    if (this->uses_local_buffer()) {
+        // 情况1：this 本地缓冲，other 本地缓冲
+        if (other.uses_local_buffer()) {
+            char tmp_data[kLocalCapacity + 1];
+            // this → 临时
+            std::memcpy(tmp_data, this->local_buf_, this->size_ + 1);
+            // other → this
+            std::memcpy(this->local_buf_, other.local_buf_, other.size_ + 1);
+            // 临时（this） → other
+            std::memcpy(other.local_buf_, tmp_data, this->size_ + 1);
+        }
+        // 情况2：this 本地缓冲，other 堆缓冲
+        else {
+            // other → 临时
+            char* tmp_heap = other.heap_buf_;
+            // this → other
+            std::memcpy(other.local_buf_, this->local_buf_, this->size_ + 1);
+            // 临时（other） → this
+            this->heap_buf_ = tmp_heap;
+        }
+    }
+    else {
+        // 情况3：this 堆缓冲，other 本地缓冲
+        if (other.uses_local_buffer()) {
+            // this → 临时
+            char* tmp_heap = this->heap_buf_;
+            // other → this
+            std::memcpy(this->local_buf_, other.local_buf_, other.size_ + 1);
+            // 临时（this） → other
+            other.heap_buf_ = tmp_heap;
+        }
+        // 情况4：this 堆缓冲，other 堆缓冲
+        else {
+            char* tmp_heap = this->heap_buf_;
+            this->heap_buf_ = other.heap_buf_;
+            other.heap_buf_ = tmp_heap;
+        }
+    }
+
     std::size_t tmp_size = this->size_;
     std::size_t tmp_capacity = this->capacity_;
 
-    this->data_ = other.data_;
     this->size_ = other.size_;
     this->capacity_ = other.capacity_;
 
-    other.data_ = tmp_data;
     other.size_ = tmp_size;
     other.capacity_ = tmp_capacity;
 }
 
 char& String::operator[](std::size_t pos)
 {
-    return data_[pos];
+    return data()[pos];
 }
 
 const char& String::operator[](std::size_t pos) const
 {
-    return data_[pos];
+    return data()[pos];
 }
 
 char& String::at(std::size_t pos)
 {
     if (pos < size_)
-        return data_[pos];
+        return data()[pos];
     throw std::out_of_range("pos >= size_");
 }
 
 const char& String::at(std::size_t pos) const
 {
     if (pos < size_)
-        return data_[pos];
+        return data()[pos];
     throw std::out_of_range("pos >= size_");
 }
 
@@ -204,7 +232,7 @@ String& String::append(const char* str)
 
 String& String::append(const String& other)
 {
-    append_impl(other.data_, other.size_);
+    append_impl(other.data(), other.size_);
     return *this;
 }
 
@@ -213,24 +241,26 @@ void String::push_back(char ch)
     if (size_ >= kMaxCapacity)  // 防 size_ + 1 超限
         throw std::length_error("String capacity exceeds max size");
 
-    if (size_ == capacity_)
+    if (size_ >= capacity_)
         reallocate(std::max(grow_capacity(capacity_), size_ + 1));
 
-    data_[size_] = ch;
+    char* ptr = data();
+
+    ptr[size_] = ch;
     ++size_;
-    data_[size_] = '\0';
+    ptr[size_] = '\0';
 }
 
 void String::pop_back() noexcept
 {
     --size_;
-    data_[size_] = '\0';
+    data()[size_] = '\0';
 }
 
 int String::compare(const String& other) const noexcept
 {
     // 比较前缀
-    int res = memcmp(data_, other.data_, std::min(size_, other.size_));
+    int res = memcmp(data(), other.data(), std::min(size_, other.size_));
 
     if (res != 0)
         return res;
@@ -245,32 +275,32 @@ int String::compare(const String& other) const noexcept
 
 String::iterator String::begin() noexcept
 {
-    return data_;
+    return data();
 }
 
 String::const_iterator String::begin() const noexcept
 {
-    return data_;
+    return data();
 }
 
 String::const_iterator String::cbegin() const noexcept
 {
-    return data_;
+    return data();
 }
 
 String::iterator String::end() noexcept
 {
-    return data_ + size_;
+    return data() + size_;
 }
 
 String::const_iterator String::end() const noexcept
 {
-    return data_ + size_;
+    return data() + size_;
 }
 
 String::const_iterator String::cend() const noexcept
 {
-    return data_ + size_;
+    return data() + size_;
 }
 
 String::reverse_iterator String::rbegin() noexcept
@@ -305,22 +335,53 @@ String::const_reverse_iterator String::crend() const noexcept
 
 char& String::front() noexcept
 {
-    return data_[0];
+    return data()[0];
 }
 
 const char& String::front() const noexcept
 {
-    return data_[0];
+    return data()[0];
 }
 
 char& String::back() noexcept
 {
-    return data_[size_ - 1];
+    return data()[size_ - 1];
 }
 
 const char& String::back() const noexcept
 {
-    return data_[size_ - 1];
+    return data()[size_ - 1];
+}
+
+bool String::uses_local_buffer() const noexcept
+{
+    return capacity_ == kLocalCapacity;
+}
+
+void String::assign_from(const char* src, std::size_t n)
+{
+    if (n > kMaxCapacity)
+        throw std::length_error("String capacity exceeds max size");
+
+    if (n <= capacity_) {
+        char* ptr = data();
+        std::memmove(ptr, src, n);  // 拷贝区域可能重叠
+        ptr[n] = '\0';
+    }
+    else {  // n > capacity_ >= kLocalCapacity，要创建在堆缓冲
+        char* tmp_heap = new char[n + 1];
+
+        std::memcpy(tmp_heap, src, n);  // src 即使指向自身数据也是安全的
+        tmp_heap[n] = '\0';
+
+        if (!uses_local_buffer())
+            delete[] heap_buf_;
+
+        heap_buf_ = tmp_heap;
+        capacity_ = n;
+    }
+
+    size_ = n;
 }
 
 void String::reallocate(std::size_t new_capacity)
@@ -328,11 +389,42 @@ void String::reallocate(std::size_t new_capacity)
     if (new_capacity > kMaxCapacity)
         throw std::length_error("String capacity exceeds max size");
 
-    char* tmp_data = new char[new_capacity + 1];
-    std::memcpy(tmp_data, data_, size_ + 1);
-    delete[] data_;
+    new_capacity = std::max(new_capacity, kLocalCapacity);
 
-    data_ = tmp_data;
+    if (new_capacity == capacity_)
+        return;
+
+    // 注：new 前不能改 size_，不能在此处先赋值
+    std::size_t new_size = std::min(size_, new_capacity);
+
+    if (new_capacity > kLocalCapacity) {
+        char* tmp_heap = new char[new_capacity + 1];
+
+        if (uses_local_buffer()) {
+            std::memcpy(tmp_heap, local_buf_, new_size);
+        }
+        else {
+            std::memcpy(tmp_heap, heap_buf_, new_size);
+            delete[] heap_buf_;
+        }
+
+        tmp_heap[new_size] = '\0';
+
+        heap_buf_ = tmp_heap;
+    }
+    // new_capacity == kLocalCapacity
+    else {
+        // 若原本使用 local_buf_，则 new_capacity == capacity_，已提前返回
+        // 因此这里只可能是原本使用 heap_buf_
+        char* ptr = heap_buf_;
+
+        std::memcpy(local_buf_, ptr, new_size);
+        local_buf_[new_size] = '\0';
+
+        delete[] ptr;
+    }
+
+    size_ = new_size;
     capacity_ = new_capacity;
 }
 
@@ -344,29 +436,35 @@ void String::append_impl(const char* src, std::size_t n)
     if (n > kMaxCapacity - size_)
         throw std::length_error("String capacity exceeds max size");
 
-    std::size_t new_size = size_ + n;
+    std::size_t new_size = size_ + n;  // 注：new 前不能改 size_，不能在此处先赋值
 
     if (new_size <= capacity_) {  // 无需扩容
-        // memcpy 安全性说明：合法自引用下，src + (n - 1) <= data_ + (size_ - 1)，
-        // data_ + size_ 是 '\0'，从 data_ + size_ 写入不会与 [src, src + (n - 1)] 重合
-        std::memcpy(data_ + size_, src, n);
-        data_[new_size] = '\0';
-        size_ = new_size;
+        char* ptr = data();
+
+        // memcpy 安全性说明：合法自引用下，src + (n - 1) <= data() + (size_ - 1)，
+        // data() + size_ 是 '\0'，从 data() + size_ 写入不会与 [src, src + (n - 1)] 重合
+        std::memcpy(ptr + size_, src, n);
+        ptr[new_size] = '\0';
     }
     else {  // 需要扩容
+
+        // 注：new 前不能改 capacity_，不能在此处先赋值
         std::size_t new_capacity = std::max(grow_capacity(capacity_), new_size);
-        char* tmp_data = new char[new_capacity + 1];
 
-        std::memcpy(tmp_data, data_, size_);
-        std::memcpy(tmp_data + size_, src, n);
-        tmp_data[new_size] = '\0';
+        char* tmp_heap = new char[new_capacity + 1];
 
-        delete[] data_;
+        std::memcpy(tmp_heap, data(), size_);
+        std::memcpy(tmp_heap + size_, src, n);
+        tmp_heap[new_size] = '\0';
 
-        data_ = tmp_data;
-        size_ = new_size;
+        if (!uses_local_buffer())
+            delete[] heap_buf_;
+
+        heap_buf_ = tmp_heap;
         capacity_ = new_capacity;
     }
+
+    size_ = new_size;
 }
 
 bool operator==(const String& lhs, const String& rhs) noexcept
