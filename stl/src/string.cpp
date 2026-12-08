@@ -32,6 +32,23 @@ String::String(const char* str) : String()
     assign_from(str, std::strlen(str));
 }
 
+String::String(const char* ptr, std::size_t n) : String()
+{
+    if (n > 0)
+        assign_from(ptr, n);
+}
+
+String::String(std::size_t n, char ch) : String()
+{
+    if (n > 0) {
+        reserve(n);
+        char* ptr = data();
+        std::memset(ptr, ch, n);
+        ptr[n] = '\0';
+        size_ = n;
+    }
+}
+
 String::~String() noexcept
 {
     if (!uses_local_buffer())

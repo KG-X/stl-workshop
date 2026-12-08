@@ -1,5 +1,5 @@
 // tests/test_string.cpp
-// M1-M7：构造/析构、拷贝/移动、容量管理、访问/追加、比较/拼接、I/O、迭代器
+// M1-M8：构造/析构、拷贝/移动、容量管理、访问/追加、比较/拼接、I/O、迭代器、SSO、带长度构造
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
@@ -1088,6 +1088,274 @@ static void test_sso_short_string_on_heap()
     }
 }
 
+// 带长度构造：恰好 n 个字符，n == 0 不读取源，源无需以 '\0' 结尾
+static void test_constructed_from_ptr_and_length()
+{
+    // n == 0：空串（s 仍必须非空；nullptr 是违反前置的 UB，不测试）
+    {
+        stl::String s1("abc", 0);
+        CHECK(s1.empty());
+        CHECK_EQ(s1.size(), 0U);
+        CHECK_EQ(s1.capacity(), kLocalCapacity);
+        CHECK_EQ(s1.c_str()[0], '\0');
+    }
+
+    // 截断与完整拷贝
+    {
+        stl::String s1("abcdef", 3);
+        CHECK_EQ(s1.size(), 3U);
+        CHECK(std::memcmp(s1.c_str(), "abc", 3U) == 0);
+        CHECK_EQ(s1.c_str()[3], '\0');
+
+        stl::String s2("abcdef", 6);
+        CHECK_EQ(s2.size(), 6U);
+        CHECK(std::memcmp(s2.c_str(), "abcdef", sizeof("abcdef")) == 0);
+    }
+
+    // 源数组不需要结尾 '\0'
+    {
+        const char raw[] = {'x', 'y', 'z'};
+        stl::String s(raw, sizeof(raw));
+        CHECK_EQ(s.size(), sizeof(raw));
+        CHECK(std::memcmp(s.c_str(), raw, sizeof(raw)) == 0);
+        CHECK_EQ(s.c_str()[s.size()], '\0');
+    }
+
+    // 恰好 n 个字符：n 可以包含源数组自己的结尾 '\0'
+    {
+        stl::String s("abc", 4);
+        CHECK_EQ(s.size(), 4U);
+        CHECK(std::memcmp(s.c_str(), "abc\0", 4U) == 0);
+        CHECK_EQ(s.c_str()[4], '\0');
+        CHECK_EQ(std::strlen(s.c_str()), 3U);  // C 串视图在第一个 '\0' 截断
+    }
+}
+
+// 带长度构造：内嵌 '\0' 按数据保留，size() 是完整长度
+static void test_constructed_from_ptr_and_length_embedded_null()
+{
+    {
+        const char raw[] = {'a', '\0', 'b', '\0', 'c'};
+        stl::String s(raw, sizeof(raw));
+
+        CHECK_EQ(s.size(), sizeof(raw));
+        CHECK(std::memcmp(s.c_str(), raw, sizeof(raw)) == 0);
+        CHECK_EQ(s.c_str()[s.size()], '\0');
+        CHECK_EQ(s[0], 'a');
+        CHECK_EQ(s[1], '\0');
+        CHECK_EQ(s[2], 'b');
+        CHECK_EQ(s[3], '\0');
+        CHECK_EQ(s[4], 'c');
+        CHECK_EQ(std::strlen(s.c_str()), 1U);
+    }
+
+    {
+        const char raw[4] = {};
+        stl::String s(raw, sizeof(raw));
+
+        CHECK_EQ(s.size(), sizeof(raw));
+        CHECK(std::memcmp(s.c_str(), raw, sizeof(raw)) == 0);
+        CHECK_EQ(s.c_str()[s.size()], '\0');
+        CHECK_EQ(std::strlen(s.c_str()), 0U);
+    }
+
+    // 空字面量的结尾 '\0' 作为唯一数据
+    {
+        stl::String s("", 1);
+        CHECK_EQ(s.size(), 1U);
+        CHECK_EQ(s.c_str()[0], '\0');
+        CHECK_EQ(s.c_str()[1], '\0');
+    }
+}
+
+// 带长度构造：SSO 边界，以及拷贝/移动后的容量与内容
+static void test_constructed_from_ptr_and_length_sso_boundary()
+{
+    const std::size_t sizes[] = {1, kLocalCapacity - 1, kLocalCapacity, kLocalCapacity + 1,
+                                 kLocalCapacity + 2, 100};
+
+    for (std::size_t n : sizes) {
+        std::vector<char> raw(n);
+        for (std::size_t i = 0; i < n; ++i)
+            raw[i] = static_cast<char>('a' + (i % 26));
+
+        stl::String s(raw.data(), n);
+        CHECK_EQ(s.size(), n);
+        CHECK_EQ(s.capacity(), n <= kLocalCapacity ? kLocalCapacity : n);
+        CHECK(std::memcmp(s.c_str(), raw.data(), n) == 0);
+        CHECK_EQ(s.c_str()[s.size()], '\0');
+
+        // 拷贝构造按 size 最小分配
+        stl::String copy(s);
+        CHECK_EQ(copy.size(), n);
+        CHECK_EQ(copy.capacity(), n <= kLocalCapacity ? kLocalCapacity : n);
+        CHECK(std::memcmp(copy.c_str(), raw.data(), n) == 0);
+        CHECK_EQ(copy.c_str()[copy.size()], '\0');
+
+        // 移动构造：内容保留，源回到空 SSO
+        stl::String moved(std::move(s));
+        CHECK_EQ(moved.size(), n);
+        CHECK_EQ(moved.capacity(), n <= kLocalCapacity ? kLocalCapacity : n);
+        CHECK(std::memcmp(moved.c_str(), raw.data(), n) == 0);
+        CHECK(s.empty());
+        CHECK_EQ(s.capacity(), kLocalCapacity);
+        CHECK_EQ(s.c_str()[0], '\0');
+    }
+}
+
+// 填充构造：n 个 ch，容量策略与 SSO 边界
+static void test_constructed_fill()
+{
+    {
+        stl::String s(0, 'x');
+        CHECK(s.empty());
+        CHECK_EQ(s.size(), 0U);
+        CHECK_EQ(s.capacity(), kLocalCapacity);
+        CHECK_EQ(s.c_str()[0], '\0');
+    }
+
+    const std::size_t sizes[] = {1, kLocalCapacity - 1, kLocalCapacity, kLocalCapacity + 1,
+                                 kLocalCapacity + 2, 100};
+
+    for (std::size_t n : sizes) {
+        stl::String s(n, 'x');
+        CHECK_EQ(s.size(), n);
+        CHECK_EQ(s.capacity(), n <= kLocalCapacity ? kLocalCapacity : n);
+
+        if (s.size() == n) {
+            const std::vector<char> expected(n, 'x');
+            CHECK(std::memcmp(s.c_str(), expected.data(), n) == 0);
+            CHECK_EQ(s.c_str()[s.size()], '\0');
+
+            // 拷贝构造应看到完整的 n 个字符
+            stl::String copy(s);
+            CHECK_EQ(copy.size(), n);
+            CHECK(std::memcmp(copy.c_str(), expected.data(), n) == 0);
+        }
+    }
+
+    // 填充 '\0'：size 为 n，内容全零，C 串视图为空
+    {
+        stl::String s(5, '\0');
+        CHECK_EQ(s.size(), 5U);
+        const char zeros[5] = {};
+        CHECK(std::memcmp(s.c_str(), zeros, sizeof(zeros)) == 0);
+        CHECK_EQ(s.c_str()[s.size()], '\0');
+        CHECK_EQ(std::strlen(s.c_str()), 0U);
+    }
+}
+
+// 带长度构造出的内嵌 '\0' 串：拷贝/移动/交换/追加/比较/容量/I/O 均按 size 处理
+static void test_length_constructed_embedded_null_operations()
+{
+    const char raw[] = {'a', '\0', 'b', 'c', '\0', 'd'};
+    const std::size_t n = sizeof(raw);
+
+    stl::String src(raw, n);
+    CHECK_EQ(src.size(), n);
+
+    // 拷贝构造 / 拷贝赋值
+    {
+        stl::String copy(src);
+        CHECK_EQ(copy.size(), n);
+        CHECK(std::memcmp(copy.c_str(), raw, n) == 0);
+
+        stl::String assigned;
+        assigned = src;
+        CHECK_EQ(assigned.size(), n);
+        CHECK(std::memcmp(assigned.c_str(), raw, n) == 0);
+    }
+
+    // append(const String&) 保留内嵌 '\0'
+    {
+        stl::String s("x");
+        s.append(src);
+        const char expected[] = {'x', 'a', '\0', 'b', 'c', '\0', 'd'};
+        CHECK_EQ(s.size(), sizeof(expected));
+        CHECK(std::memcmp(s.c_str(), expected, sizeof(expected)) == 0);
+    }
+
+    // 比较按 size 与字节
+    {
+        stl::String same(raw, n);
+        CHECK_EQ(src.compare(same), 0);
+        CHECK(src == same);
+
+        const char different[] = {'a', '\0', 'b', 'c', '\0', 'e'};
+        stl::String other(different, n);
+        CHECK(src.compare(other) < 0);
+        CHECK(src != other);
+        CHECK(src < other);
+    }
+
+    // 容量变化后内容不变
+    {
+        stl::String s(raw, n);
+        s.reserve(100);
+        CHECK_EQ(s.size(), n);
+        CHECK(std::memcmp(s.c_str(), raw, n) == 0);
+
+        s.shrink_to_fit();
+        CHECK_EQ(s.size(), n);
+        CHECK_EQ(s.capacity(), n <= kLocalCapacity ? kLocalCapacity : n);
+        CHECK(std::memcmp(s.c_str(), raw, n) == 0);
+    }
+
+    // swap 保持内容与长度
+    {
+        stl::String lhs(raw, n);
+        const char other_raw[] = {'1', '2', '3'};
+        stl::String rhs(other_raw, sizeof(other_raw));
+
+        lhs.swap(rhs);
+        CHECK_EQ(lhs.size(), sizeof(other_raw));
+        CHECK(std::memcmp(lhs.c_str(), other_raw, sizeof(other_raw)) == 0);
+        CHECK_EQ(rhs.size(), n);
+        CHECK(std::memcmp(rhs.c_str(), raw, n) == 0);
+    }
+
+    // 输出写满 size 个字节
+    {
+        std::ostringstream os;
+        os << src;
+        const std::string out = os.str();
+        CHECK_EQ(out.size(), n);
+        CHECK(std::memcmp(out.data(), raw, n) == 0);
+    }
+
+    // 输入把内嵌 '\0' 当普通字符
+    {
+        const std::string input_raw(raw, n);
+        std::istringstream is(input_raw);
+        stl::String s("old");
+        is >> s;
+        CHECK(!is.fail());
+        CHECK(is.eof());
+        CHECK_EQ(s.size(), n);
+        CHECK(std::memcmp(s.c_str(), raw, n) == 0);
+    }
+
+    // 堆模式的长内嵌 '\0' 串：move 后内容仍完整
+    {
+        std::vector<char> long_raw(24, 'q');
+        long_raw[3] = '\0';
+        long_raw[17] = '\0';
+
+        stl::String s(long_raw.data(), long_raw.size());
+        CHECK_EQ(s.size(), long_raw.size());
+        CHECK_EQ(s.capacity(), long_raw.size());
+        CHECK(std::memcmp(s.c_str(), long_raw.data(), long_raw.size()) == 0);
+
+        const char* ptr = s.c_str();
+        stl::String moved(std::move(s));
+        CHECK_EQ(moved.c_str(), ptr);  // 白盒：堆缓冲易主
+        CHECK_EQ(moved.size(), long_raw.size());
+        CHECK(std::memcmp(moved.c_str(), long_raw.data(), long_raw.size()) == 0);
+        CHECK(s.empty());
+        CHECK_EQ(s.capacity(), kLocalCapacity);
+    }
+}
+
 static_assert(
     std::is_same_v<decltype(std::declval<const stl::String>()[std::declval<std::size_t>()]),
                    const char&>);
@@ -1222,8 +1490,7 @@ static void test_append(const char* raw_initial, const char* raw, std::size_t le
         // append(const String& other)
         // 该情况是内存串，用内存判断方法
         stl::String s1(raw_initial);
-        s1.append(stl::String{
-            raw});  // TODO：新增带长度构造后改 stl::String(raw, length)，以测试中间带 '\0' 情形
+        s1.append(stl::String(raw, length));
         CHECK_EQ(s1.size(), raw_cat_length);
         CHECK(s1.size() <= s1.capacity());
         if (s1.size() == raw_cat_length)
@@ -1244,8 +1511,7 @@ static void test_append(const char* raw_initial, const char* raw, std::size_t le
         // operator+=(const String& other)
         // 该情况是内存串，用内存判断方法
         stl::String s1(raw_initial);
-        s1 += stl::String{
-            raw};  // TODO：新增带长度构造后改 stl::String(raw, length)，以测试中间带 '\0' 情形
+        s1 += stl::String(raw, length);
         CHECK_EQ(s1.size(), raw_cat_length);
         CHECK(s1.size() <= s1.capacity());
         if (s1.size() == raw_cat_length)
@@ -1335,7 +1601,6 @@ static void test_append_after_reserve(const char* raw_initial, std::size_t raw_l
     std::memcpy(raw_cat.data() + raw_length, test_str, test_str_length);
     raw_cat[raw_cat_length] = '\0';
 
-    // TODO：新增带长度构造后，构造方式改为 stl::String(raw, length)
     // 测试 append(const char* str)
     {
         stl::String s(raw_initial);
@@ -1355,7 +1620,7 @@ static void test_append_after_reserve(const char* raw_initial, std::size_t raw_l
         s.reserve(raw_cat_length);
         auto ptr = s.c_str();
 
-        s.append(stl::String{test_str});
+        s.append(stl::String(test_str, test_str_length));
         CHECK_EQ(s.c_str(), ptr);
         CHECK_EQ(s.size(), raw_cat_length);
         CHECK(s.size() <= s.capacity());
@@ -1381,7 +1646,7 @@ static void test_append_after_reserve(const char* raw_initial, std::size_t raw_l
         s.reserve(raw_cat_length);
         auto ptr = s.c_str();
 
-        s += stl::String{test_str};
+        s += stl::String(test_str, test_str_length);
         CHECK_EQ(s.c_str(), ptr);
         CHECK_EQ(s.size(), raw_cat_length);
         CHECK(s.size() <= s.capacity());
@@ -2319,6 +2584,13 @@ int main()
     // SSO 补充测试
     test_sso_boundary();
     test_sso_short_string_on_heap();
+
+    // 带长度构造 / 填充构造
+    test_constructed_from_ptr_and_length();
+    test_constructed_from_ptr_and_length_embedded_null();
+    test_constructed_from_ptr_and_length_sso_boundary();
+    test_constructed_fill();
+    test_length_constructed_embedded_null_operations();
 
     // 测试下标访问与修改
     test_operator_subscript(kShortRawStr);

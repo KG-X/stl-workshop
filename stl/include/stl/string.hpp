@@ -17,7 +17,7 @@ namespace stl {
 // 异常：对 String 对象本身，可能分配的操作失败时提供强异常保证；涉及流的函数按各自契约。
 //       move/swap/析构/默认构造为 noexcept。
 //
-// 容量策略：拷贝构造只分配容纳内容所需的最小容量，拷贝赋值在目标容量足够时复用，不主动收缩。
+// 容量策略：非移动构造只分配容纳内容所需的最小容量；拷贝赋值在目标容量足够时复用，不主动收缩。
 //
 class String {
 public:
@@ -29,6 +29,15 @@ public:
     // 范围：[str, '\0')
     // 异常：可能抛 std::bad_alloc
     String(const char* str);
+
+    // 从字符数组构造：拷贝 n 个字符，允许内嵌 '\0'，不要求以 '\0' 结尾
+    // 前置：ptr != nullptr（含 n == 0 情况）；[ptr, ptr + n) 是有效可读范围
+    // 异常：n 超过允许上限抛 std::length_error；分配失败抛 std::bad_alloc
+    String(const char* ptr, std::size_t n);
+
+    // 构造内容为 n 个 ch 的 String（注意参数顺序）
+    // 异常：n 超过允许上限抛 std::length_error；分配失败抛 std::bad_alloc
+    String(std::size_t n, char ch);
 
     ~String() noexcept;
 
