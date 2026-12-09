@@ -64,6 +64,9 @@ public:
     String(String&& other) noexcept;
     String& operator=(String&& other) noexcept;
 
+    // 无效位置/长度
+    static constexpr auto npos{static_cast<std::size_t>(-1)};
+
     // 内容长度
     [[nodiscard]] std::size_t size() const noexcept;
     [[nodiscard]] bool empty() const noexcept;
@@ -165,6 +168,54 @@ public:
     [[nodiscard]] char& back() noexcept;
     [[nodiscard]] const char& back() const noexcept;
 
+    // ---- 删除 ----
+    // 注意：裸指针迭代器使 erase(0) / erase(0, 0) 与迭代器重载二义；
+    //       清空请用 erase() 或 erase(begin(), end())。
+
+    // 删除 [offset, offset + count) 内容
+    // 说明：offset > size() 抛 out_of_range；count 超过剩余长度时截断到末尾；
+    //       offset == size() 或 count == 0 为 no-op；
+    //       不改变 capacity；改变 size 时所有迭代器/指针/引用失效。
+    String& erase(std::size_t offset = 0, std::size_t count = npos);
+
+    // 删除迭代器位置处的元素
+    // 前置：where 在 [begin(), end()) 内；
+    // 返回：被删元素之后的位置
+    iterator erase(const_iterator where);
+
+    // 删除迭代器 [first, last) 区间中的元素
+    // 前置：[first, last) 是 [begin(), end()] 内的有效范围；
+    // 返回：原 last 位置
+    iterator erase(const_iterator first, const_iterator last);
+
+    // ---- 插入 ----
+
+    // 在指定偏移处插入字符串
+    // 备注：允许 s 指向本对象；按 size() 保留内嵌 '\0'
+    // 异常：offset > size() 抛 out_of_range，长度超限抛 length_error，
+    //      分配失败抛 bad_alloc；强异常保证
+    String& insert(std::size_t offset, const String& s);
+
+    // 在指定偏移处插入 C-String
+    // 前置：str != nullptr
+    // 备注：允许 str 指向本对象
+    // 异常：offset > size() 抛 out_of_range，长度超限抛 length_error，
+    //      分配失败抛 bad_alloc；强异常保证
+    String& insert(std::size_t offset, const char* str);
+
+    // 在指定偏移处插入指针指向的特定数目的数据
+    // 前置：ptr != nullptr（含 count == 0 情况）；[ptr, ptr + count) 是有效可读范围
+    // 备注：允许 ptr 指向本对象
+    // 异常：offset > size() 抛 out_of_range，长度超限抛 length_error，
+    //      分配失败抛 bad_alloc；强异常保证
+    String& insert(std::size_t offset, const char* ptr, std::size_t count);
+
+    // 在迭代器处插入指定字符
+    // 前置：where 在 [begin(), end()] 内；
+    // 返回：插入字符的迭代器位置
+    // 注意：insert(0, 'x') 会命中本重载（0 是空指针常量），请写 insert(begin(), 'x')
+    iterator insert(const_iterator where, char ch);
+
 private:
     // 不变量：
     // - capacity_ == kLocalCapacity 时 local_buf_ 活跃；
@@ -192,6 +243,9 @@ private:
     // 追加 [src, src + n)；src 可以指向本对象的活跃缓冲；
     // 超上限抛 std::length_error；强异常保证。
     void append_impl(const char* src, std::size_t n);
+
+    // 检查输入位置偏移，超出 size() 抛 out_of_range
+    void check_offset(std::size_t offset);
 
 private:
     union {
@@ -256,5 +310,15 @@ std::ostream& operator<<(std::ostream& os, const String& s);
 // 内嵌 '\0' 是普通字符，不是空白；M6 不支持 width 限制。
 // 返回 is，支持 is >> a >> b；不标 noexcept。
 std::istream& operator>>(std::istream& is, String& s);
+
+// ---- 字面量 ----
+// 按字面量长度构造，保留内嵌 '\0'
+// 使用：using namespace stl::string_literals;  auto s = "a\0b"_s;
+inline namespace string_literals {
+inline String operator""_s(const char* str, std::size_t n)
+{
+    return String(str, n);
+}
+}  // namespace string_literals
 
 }  // namespace stl

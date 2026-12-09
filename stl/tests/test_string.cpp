@@ -1,5 +1,5 @@
 // tests/test_string.cpp
-// M1-M8：构造/析构、拷贝/移动、容量管理、访问/追加、比较/拼接、I/O、迭代器、SSO、带长度构造
+// M1-M8：构造/析构、拷贝/移动、容量管理、访问/追加、比较/拼接、I/O、迭代器、SSO、带长度构造、字面量、erase/insert
 #include <algorithm>
 #include <cstddef>
 #include <cstring>
@@ -31,6 +31,15 @@ static void check_bytes(const std::vector<char>& actual, const std::vector<char>
     CHECK_EQ(actual.size(), expected.size());
     if (actual.size() == expected.size() && !expected.empty())
         CHECK(std::memcmp(actual.data(), expected.data(), expected.size()) == 0);
+}
+
+// 同时检查长度、字节内容和结尾 '\0'；expected 可以包含内嵌 '\0'
+static void check_string_bytes(const stl::String& s, const char* expected, std::size_t n)
+{
+    CHECK_EQ(s.size(), n);
+    if (s.size() == n)
+        CHECK(std::memcmp(s.c_str(), expected, n) == 0);
+    CHECK_EQ(s.c_str()[s.size()], '\0');
 }
 
 // 示例用例 1：默认构造应得到空串，且 c_str() 可用
@@ -1171,13 +1180,12 @@ static void test_constructed_from_ptr_and_length_embedded_null()
 // 带长度构造：SSO 边界，以及拷贝/移动后的容量与内容
 static void test_constructed_from_ptr_and_length_sso_boundary()
 {
-    const std::size_t sizes[] = {1, kLocalCapacity - 1, kLocalCapacity, kLocalCapacity + 1,
-                                 kLocalCapacity + 2, 100};
+    const std::size_t sizes[] = {
+        1, kLocalCapacity - 1, kLocalCapacity, kLocalCapacity + 1, kLocalCapacity + 2, 100};
 
     for (std::size_t n : sizes) {
         std::vector<char> raw(n);
-        for (std::size_t i = 0; i < n; ++i)
-            raw[i] = static_cast<char>('a' + (i % 26));
+        for (std::size_t i = 0; i < n; ++i) raw[i] = static_cast<char>('a' + (i % 26));
 
         stl::String s(raw.data(), n);
         CHECK_EQ(s.size(), n);
@@ -1214,8 +1222,8 @@ static void test_constructed_fill()
         CHECK_EQ(s.c_str()[0], '\0');
     }
 
-    const std::size_t sizes[] = {1, kLocalCapacity - 1, kLocalCapacity, kLocalCapacity + 1,
-                                 kLocalCapacity + 2, 100};
+    const std::size_t sizes[] = {
+        1, kLocalCapacity - 1, kLocalCapacity, kLocalCapacity + 1, kLocalCapacity + 2, 100};
 
     for (std::size_t n : sizes) {
         stl::String s(n, 'x');
@@ -1353,6 +1361,542 @@ static void test_length_constructed_embedded_null_operations()
         CHECK(std::memcmp(moved.c_str(), long_raw.data(), long_raw.size()) == 0);
         CHECK(s.empty());
         CHECK_EQ(s.capacity(), kLocalCapacity);
+    }
+}
+
+static void test_string_npos()
+{
+    static_assert(stl::String::npos == static_cast<std::size_t>(-1));
+    static_assert(stl::String::npos == std::numeric_limits<std::size_t>::max());
+}
+
+static void test_string_literals()
+{
+    using namespace stl::string_literals;
+
+    static_assert(std::is_same_v<decltype("abc"_s), stl::String>);
+    static_assert(std::is_same_v<decltype("a\0b"_s), stl::String>);
+
+    {
+        using namespace std::string_literals;
+        static_assert(std::is_same_v<decltype("abc"s), std::string>);
+        const std::string std_s = "abc"s;
+        CHECK_EQ(std_s.size(), 3U);
+    }
+
+    stl::String empty = ""_s;
+    CHECK(empty.empty());
+    CHECK_EQ(empty.capacity(), kLocalCapacity);
+    CHECK_EQ(empty.c_str()[0], '\0');
+
+    stl::String s = "abc"_s;
+    check_string_bytes(s, "abc", 3U);
+    CHECK_EQ(s.capacity(), kLocalCapacity);
+
+    stl::String z = "a\0b"_s;
+    const char z_bytes[] = {'a', '\0', 'b'};
+    check_string_bytes(z, z_bytes, sizeof(z_bytes));
+    CHECK_EQ(z[1], '\0');
+    CHECK_EQ(std::strlen(z.c_str()), 1U);
+
+    stl::String long_s = "0123456789abcdef"_s;
+    CHECK_EQ(long_s.size(), 16U);
+    CHECK_EQ(long_s.capacity(), 16U);  // 长度构造：n > N 时精确分配
+    check_string_bytes(long_s, "0123456789abcdef", 16U);
+
+    stl::String copy(z);
+    check_string_bytes(copy, z_bytes, sizeof(z_bytes));
+
+    stl::String moved(std::move(copy));
+    check_string_bytes(moved, z_bytes, sizeof(z_bytes));
+    CHECK(copy.empty());
+}
+
+static void test_erase_index()
+{
+    {
+        stl::String s("abcdef");
+        const std::size_t cap = s.capacity();
+        const char* ptr = s.c_str();
+        stl::String& ret = s.erase(0, 2);
+        CHECK(&ret == &s);
+        check_string_bytes(s, "cdef", 4U);
+        CHECK_EQ(s.capacity(), cap);
+        CHECK_EQ(s.c_str(), ptr);  // 白盒：erase 不分配
+    }
+    {
+        stl::String s("abcdef");
+        s.erase(2, 2);
+        check_string_bytes(s, "abef", 4U);
+    }
+    {
+        stl::String s("abcdef");
+        s.erase(1, 0);  // 用非零字面量，避免 erase(0, 0) 二义
+        check_string_bytes(s, "abcdef", 6U);
+    }
+    {
+        stl::String s("abcdef");
+        s.erase(3, 100);  // count 超过剩余长度，截断到末尾
+        check_string_bytes(s, "abc", 3U);
+    }
+    {
+        stl::String s("abcdef");
+        s.erase(2, stl::String::npos);
+        check_string_bytes(s, "ab", 2U);
+    }
+    {
+        stl::String s("abcdef");
+        s.erase();
+        CHECK(s.empty());
+        CHECK_EQ(s.c_str()[0], '\0');
+    }
+    {
+        stl::String s("abcdef");
+        s.erase(0, stl::String::npos);
+        CHECK(s.empty());
+        CHECK_EQ(s.c_str()[0], '\0');
+    }
+    {
+        stl::String s("abc");
+        s.erase(3, 1);  // offset == size()：no-op
+        check_string_bytes(s, "abc", 3U);
+    }
+    {
+        stl::String s("abc");
+        const std::size_t cap = s.capacity();
+        const char* ptr = s.c_str();
+        bool threw = false;
+        try {
+            s.erase(4);
+        }
+        catch (const std::out_of_range&) {
+            threw = true;
+        }
+        CHECK(threw);
+        check_string_bytes(s, "abc", 3U);
+        CHECK_EQ(s.capacity(), cap);
+        CHECK_EQ(s.c_str(), ptr);
+    }
+    {
+        stl::String s("abc");
+        bool threw = false;
+        try {
+            s.erase(4, 0);
+        }
+        catch (const std::out_of_range&) {
+            threw = true;
+        }
+        CHECK(threw);
+        check_string_bytes(s, "abc", 3U);
+    }
+    {
+        // 内嵌 '\0'
+        const char raw[] = {'a', '\0', 'b', '\0', 'c'};
+        stl::String s(raw, sizeof(raw));
+        s.erase(1, 2);
+        const char expected[] = {'a', '\0', 'c'};
+        check_string_bytes(s, expected, sizeof(expected));
+    }
+    {
+        // 堆串
+        stl::String s(kLongRawStr);
+        const std::size_t cap = s.capacity();
+        const char* ptr = s.c_str();
+        s.erase(10, 5);
+        CHECK_EQ(s.size(), static_cast<std::size_t>(kLongRawStrLength) - 5);
+        CHECK_EQ(s.capacity(), cap);
+        CHECK_EQ(s.c_str(), ptr);  // 白盒：erase 不分配
+
+        std::vector<char> expected;
+        expected.insert(expected.end(), kLongRawStr, kLongRawStr + 10);
+        expected.insert(expected.end(), kLongRawStr + 15, kLongRawStr + kLongRawStrLength);
+        check_string_bytes(s, expected.data(), expected.size());
+    }
+}
+
+static void test_erase_iterators()
+{
+    {
+        stl::String s("abcdef");
+        auto it = s.erase(s.begin() + 1);
+        check_string_bytes(s, "acdef", 5U);
+        CHECK_EQ(it, s.begin() + 1);
+        CHECK_EQ(*it, 'c');
+    }
+    {
+        stl::String s("abcdef");
+        auto it = s.erase(s.end() - 1);
+        check_string_bytes(s, "abcde", 5U);
+        CHECK(it == s.end());
+    }
+    {
+        stl::String s("abcdef");
+        auto it = s.erase(s.begin() + 1, s.begin() + 4);
+        check_string_bytes(s, "aef", 3U);
+        CHECK_EQ(it, s.begin() + 1);
+        CHECK_EQ(*it, 'e');
+    }
+    {
+        stl::String s("abcdef");
+        auto it = s.erase(s.begin() + 2, s.end());
+        check_string_bytes(s, "ab", 2U);
+        CHECK(it == s.end());
+    }
+    {
+        stl::String s("abcdef");
+        auto it = s.erase(s.begin() + 2, s.begin() + 2);
+        check_string_bytes(s, "abcdef", 6U);
+        CHECK_EQ(it, s.begin() + 2);
+    }
+    {
+        stl::String s("abcdef");
+        auto it = s.erase(s.begin(), s.end());
+        CHECK(s.empty());
+        CHECK_EQ(s.c_str()[0], '\0');
+        CHECK(it == s.end());
+    }
+    {
+        stl::String s("abcdef");
+        auto it = s.erase(s.begin());
+        check_string_bytes(s, "bcdef", 5U);
+        CHECK_EQ(it, s.begin());
+        CHECK_EQ(*it, 'b');
+    }
+    {
+        const char raw[] = {'a', '\0', 'b', '\0', 'c'};
+        stl::String s(raw, sizeof(raw));
+        auto it = s.erase(s.begin() + 1, s.begin() + 3);
+        const char expected[] = {'a', '\0', 'c'};
+        check_string_bytes(s, expected, sizeof(expected));
+        CHECK_EQ(it, s.begin() + 1);
+        CHECK_EQ(*it, '\0');
+    }
+}
+
+static void test_insert_index()
+{
+    {
+        stl::String s("abc");
+        stl::String& ret = s.insert(1, stl::String("XY"));
+        CHECK(&ret == &s);
+        check_string_bytes(s, "aXYbc", 5U);
+        CHECK_EQ(s.capacity(), kLocalCapacity);
+    }
+    {
+        stl::String s("abc");
+        s.insert(0, "XY");
+        check_string_bytes(s, "XYabc", 5U);
+    }
+    {
+        stl::String s("abc");
+        s.insert(s.size(), "XY");
+        check_string_bytes(s, "abcXY", 5U);
+    }
+    {
+        stl::String s("abc");
+        const std::size_t cap = s.capacity();
+        const char* ptr = s.c_str();
+        s.insert(1, "");
+        check_string_bytes(s, "abc", 3U);
+        CHECK_EQ(s.capacity(), cap);
+        CHECK_EQ(s.c_str(), ptr);
+    }
+    {
+        stl::String s("abc");
+        s.insert(1, stl::String(""));
+        check_string_bytes(s, "abc", 3U);
+    }
+    {
+        // 长度感知重载：源不需要 '\0' 结尾
+        const char raw[] = {'x', 'y', 'z'};
+        stl::String s("abc");
+        s.insert(1, raw, sizeof(raw));
+        check_string_bytes(s, "axyzbc", 6U);
+    }
+    {
+        // 长度感知重载：允许内嵌 '\0'
+        const char raw[] = {'a', '\0', 'b'};
+        stl::String s("xy");
+        s.insert(1, raw, sizeof(raw));
+        const char expected[] = {'x', 'a', '\0', 'b', 'y'};
+        check_string_bytes(s, expected, sizeof(expected));
+    }
+    {
+        // String 重载按 size 保留内嵌 '\0'；const char* 重载按 C 串截断
+        const char raw[] = {'a', '\0', 'b'};
+        stl::String src(raw, sizeof(raw));
+
+        stl::String s1("xy");
+        s1.insert(1, src);
+        const char expected[] = {'x', 'a', '\0', 'b', 'y'};
+        check_string_bytes(s1, expected, sizeof(expected));
+
+        stl::String s2("xy");
+        s2.insert(1, "a\0b");
+        check_string_bytes(s2, "xay", 3U);
+    }
+    {
+        // count == 0 no-op
+        stl::String s("abc");
+        const std::size_t cap = s.capacity();
+        const char* ptr = s.c_str();
+        s.insert(1, "xyz", 0);
+        check_string_bytes(s, "abc", 3U);
+        CHECK_EQ(s.capacity(), cap);
+        CHECK_EQ(s.c_str(), ptr);
+    }
+    {
+        // 扩容路径：SSO -> heap
+        stl::String s(15, 'a');
+        CHECK_EQ(s.size(), 15U);
+        CHECK_EQ(s.capacity(), 15U);
+        const char* ptr = s.c_str();
+        s.insert(1, "XYZ");
+        CHECK_EQ(s.size(), 18U);
+        CHECK(s.capacity() >= s.size());
+        CHECK(s.c_str() != ptr);  // 白盒：扩容换缓冲
+
+        std::vector<char> expected(18, 'a');
+        expected[1] = 'X';
+        expected[2] = 'Y';
+        expected[3] = 'Z';
+        check_string_bytes(s, expected.data(), expected.size());
+    }
+    {
+        // 容量足够：原地插入，指针和 capacity 不变
+        stl::String s("abc");
+        s.reserve(100);
+        const std::size_t cap = s.capacity();
+        const char* ptr = s.c_str();
+        s.insert(1, "XY");
+        check_string_bytes(s, "aXYbc", 5U);
+        CHECK_EQ(s.capacity(), cap);
+        CHECK_EQ(s.c_str(), ptr);
+    }
+    {
+        // 长源扩容，源对象不受影响
+        stl::String s("abc");
+        stl::String src(20, 'x');
+        s.insert(1, src);
+        CHECK_EQ(s.size(), 23U);
+        CHECK(s.capacity() >= s.size());
+        CHECK_EQ(src.size(), 20U);
+
+        std::vector<char> expected;
+        expected.push_back('a');
+        expected.insert(expected.end(), 20, 'x');
+        expected.push_back('b');
+        expected.push_back('c');
+        check_string_bytes(s, expected.data(), expected.size());
+    }
+}
+
+static void test_insert_self_alias()
+{
+    {
+        // 全串自插入；容量足够，原地 + 临时源
+        stl::String s("abcdef");
+        const std::size_t cap = s.capacity();
+        const char* ptr = s.c_str();
+        s.insert(2, s);
+        check_string_bytes(s, "ababcdefcdef", 12U);
+        CHECK_EQ(s.capacity(), cap);
+        CHECK_EQ(s.c_str(), ptr);  // 白盒：原地插入不换缓冲
+    }
+    {
+        // 末尾自插入：源区间结束在 gap 起点，可以不用临时
+        stl::String s("abc");
+        s.insert(s.size(), s);
+        check_string_bytes(s, "abcabc", 6U);
+    }
+    {
+        // 前缀源结束于插入点之前
+        stl::String s("abcdef");
+        s.reserve(100);
+        const char* ptr = s.c_str();
+        s.insert(4, s.c_str(), 2);  // "ab"
+        check_string_bytes(s, "abcdabef", 8U);
+        CHECK_EQ(s.c_str(), ptr);  // 白盒：原地
+    }
+    {
+        // 前缀源正好结束于插入点
+        stl::String s("abcdef");
+        s.reserve(100);
+        s.insert(4, s.c_str(), 4);  // "abcd"
+        check_string_bytes(s, "abcdabcdef", 10U);
+    }
+    {
+        // 源跨过插入点
+        stl::String s("abcdef");
+        s.reserve(100);
+        s.insert(2, s.c_str(), 4);  // "abcd"
+        check_string_bytes(s, "ababcdcdef", 10U);
+    }
+    {
+        // 尾部源
+        stl::String s("abcdef");
+        s.reserve(100);
+        s.insert(2, s.c_str() + 4, 2);  // "ef"
+        check_string_bytes(s, "abefcdef", 8U);
+    }
+    {
+        // C 串重载 + 内嵌 '\0'：C 串语义只插入 "a"
+        const char raw[] = {'a', '\0', 'b'};
+        stl::String s(raw, sizeof(raw));
+        s.insert(1, s.c_str());
+        const char expected[] = {'a', 'a', '\0', 'b'};
+        check_string_bytes(s, expected, sizeof(expected));
+    }
+    {
+        // C 串重载 + 尾部指针：只插入 "b"
+        const char raw[] = {'a', '\0', 'b'};
+        stl::String s(raw, sizeof(raw));
+        s.insert(1, s.c_str() + 2);
+        const char expected[] = {'a', 'b', '\0', 'b'};
+        check_string_bytes(s, expected, sizeof(expected));
+    }
+    {
+        // 长串自插入：扩容路径
+        stl::String s(kLongRawStr);
+        const std::size_t n = s.size();
+        CHECK(s.capacity() > kLocalCapacity);
+        const char* old_ptr = s.c_str();
+        s.insert(1, s);
+        CHECK_EQ(s.size(), 2 * n);
+        CHECK(s.capacity() >= s.size());
+        CHECK(s.c_str() != old_ptr);  // 白盒：扩容换缓冲
+
+        std::vector<char> expected;
+        expected.push_back(kLongRawStr[0]);
+        expected.insert(expected.end(), kLongRawStr, kLongRawStr + n);
+        expected.insert(expected.end(), kLongRawStr + 1, kLongRawStr + n);
+        check_string_bytes(s, expected.data(), expected.size());
+    }
+    {
+        // C 串重载的长串自插入：strlen 在修改前完成，扩容路径别名安全
+        stl::String s(kLongRawStr);
+        const std::size_t n = s.size();
+        s.insert(1, s.c_str());
+        CHECK_EQ(s.size(), 2 * n);
+
+        std::vector<char> expected;
+        expected.push_back(kLongRawStr[0]);
+        expected.insert(expected.end(), kLongRawStr, kLongRawStr + n);
+        expected.insert(expected.end(), kLongRawStr + 1, kLongRawStr + n);
+        check_string_bytes(s, expected.data(), expected.size());
+    }
+}
+
+static void test_insert_iterator()
+{
+    {
+        stl::String s("abc");
+        auto it = s.insert(s.begin() + 1, 'X');
+        check_string_bytes(s, "aXbc", 4U);
+        CHECK_EQ(it, s.begin() + 1);
+        CHECK_EQ(*it, 'X');
+    }
+    {
+        stl::String s("abc");
+        auto it = s.insert(s.begin(), 'X');
+        check_string_bytes(s, "Xabc", 4U);
+        CHECK_EQ(it, s.begin());
+    }
+    {
+        stl::String s("abc");
+        auto it = s.insert(s.end(), 'X');
+        check_string_bytes(s, "abcX", 4U);
+        CHECK(it == s.end() - 1);
+        CHECK_EQ(*it, 'X');
+    }
+    {
+        stl::String s("abc");
+        auto it = s.insert(s.begin() + 2, '\0');
+        const char expected[] = {'a', 'b', '\0', 'c'};
+        check_string_bytes(s, expected, sizeof(expected));
+        CHECK_EQ(it, s.begin() + 2);
+        CHECK_EQ(*it, '\0');
+    }
+    {
+        stl::String s(15, 'a');
+        const char* ptr = s.c_str();
+        auto it = s.insert(s.begin() + 7, 'X');
+        CHECK_EQ(s.size(), 16U);
+        CHECK(s.capacity() >= s.size());
+        CHECK(s.c_str() != ptr);  // 白盒：扩容
+
+        CHECK_EQ(it, s.begin() + 7);
+        CHECK_EQ(*it, 'X');
+        std::vector<char> expected(16, 'a');
+        expected[7] = 'X';
+        check_string_bytes(s, expected.data(), expected.size());
+    }
+    {
+        stl::String s("abc");
+        s.reserve(100);
+        const std::size_t cap = s.capacity();
+        const char* ptr = s.c_str();
+        auto it = s.insert(s.begin() + 2, 'X');
+        check_string_bytes(s, "abXc", 4U);
+        CHECK_EQ(s.capacity(), cap);
+        CHECK_EQ(s.c_str(), ptr);
+        CHECK_EQ(it, s.begin() + 2);
+    }
+}
+
+static void test_insert_errors()
+{
+    {
+        stl::String s("abc");
+        const std::size_t cap = s.capacity();
+        const char* ptr = s.c_str();
+        bool threw = false;
+        try {
+            s.insert(4, "x");
+        }
+        catch (const std::out_of_range&) {
+            threw = true;
+        }
+        CHECK(threw);
+        check_string_bytes(s, "abc", 3U);
+        CHECK_EQ(s.capacity(), cap);
+        CHECK_EQ(s.c_str(), ptr);
+    }
+    {
+        stl::String s("abc");
+        bool threw = false;
+        try {
+            s.insert(0, "x", std::numeric_limits<std::size_t>::max());
+        }
+        catch (const std::length_error&) {
+            threw = true;
+        }
+        CHECK(threw);
+        check_string_bytes(s, "abc", 3U);
+    }
+    {
+        stl::String s("abc");
+        bool threw = false;
+        try {
+            s.insert(s.size() + 1, s);
+        }
+        catch (const std::out_of_range&) {
+            threw = true;
+        }
+        CHECK(threw);
+        check_string_bytes(s, "abc", 3U);
+    }
+    {
+        stl::String s("abc");
+        bool threw = false;
+        try {
+            s.insert(s.size() + 1, s.c_str());
+        }
+        catch (const std::out_of_range&) {
+            threw = true;
+        }
+        CHECK(threw);
+        check_string_bytes(s, "abc", 3U);
     }
 }
 
@@ -2591,6 +3135,16 @@ int main()
     test_constructed_from_ptr_and_length_sso_boundary();
     test_constructed_fill();
     test_length_constructed_embedded_null_operations();
+
+    // 字面量、erase/insert
+    test_string_npos();
+    test_string_literals();
+    test_erase_index();
+    test_erase_iterators();
+    test_insert_index();
+    test_insert_self_alias();
+    test_insert_iterator();
+    test_insert_errors();
 
     // 测试下标访问与修改
     test_operator_subscript(kShortRawStr);

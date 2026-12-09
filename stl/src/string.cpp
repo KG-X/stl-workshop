@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <functional>
 #include <limits>
 #include <locale>
 #include <stdexcept>
@@ -370,6 +371,118 @@ const char& String::back() const noexcept
     return data()[size_ - 1];
 }
 
+String& String::erase(std::size_t offset /* = 0*/, std::size_t count /* = npos*/)
+{
+    check_offset(offset);
+
+    count = std::min(size_ - offset, count);
+
+    iterator first = data() + offset;
+    std::memmove(first, first + count, size_ - offset - count + 1);
+
+    size_ -= count;
+
+    return *this;
+}
+
+String::iterator String::erase(const_iterator where)
+{
+    auto offset = static_cast<std::size_t>(where - data());
+    erase(offset, 1);
+    return data() + offset;
+}
+
+String::iterator String::erase(const_iterator first, const_iterator last)
+{
+    auto offset = static_cast<std::size_t>(first - data());
+    auto count = static_cast<std::size_t>(last - first);
+    erase(offset, count);
+    return data() + offset;
+}
+
+String& String::insert(std::size_t offset, const String& s)
+{
+    return insert(offset, s.data(), s.size());
+}
+
+String& String::insert(std::size_t offset, const char* str)
+{
+    return insert(offset, str, std::strlen(str));
+}
+
+String& String::insert(std::size_t offset, const char* ptr, std::size_t count)
+{
+    check_offset(offset);
+
+    if (count == 0)
+        return *this;
+
+    if (count > kMaxCapacity - size_)
+        throw std::length_error("String capacity exceeds max size");
+
+    std::size_t new_size = size_ + count;
+
+    // 无需扩容
+    if (count <= capacity_ - size_) {
+        char* my_ptr = data();
+        char* insert_ptr = my_ptr + offset;
+
+        // 检查待插入数据是否与将改动的数据重叠（自引用）
+        // 待插数据：[ptr, ptr + count)
+        // 改动区间：[my_ptr + offset, my_ptr + new_size]
+        std::less<const char*> less;
+        bool no_overlaps = !less(insert_ptr, ptr + count) ||  // ptr + count <= my_ptr + offset
+                           less(my_ptr + new_size, ptr);      // my_ptr + new_size < ptr
+
+        // 非自引用
+        if (no_overlaps) {
+            std::memmove(insert_ptr + count, insert_ptr, size_ - offset + 1);  // 含原末尾 '\0'
+            std::memcpy(insert_ptr, ptr, count);
+        }
+        // 自引用
+        else {
+            String tmp(ptr, count);  // 必须先构造临时对象，再移动数据
+            std::memmove(insert_ptr + count, insert_ptr, size_ - offset + 1);  // 含原末尾 '\0'
+            std::memcpy(insert_ptr, tmp.data(), count);
+        }
+    }
+    // 需要扩容
+    else {
+        // 注：new 前不能改 capacity_，不能在此处先赋值
+        std::size_t new_capacity = std::max(grow_capacity(capacity_), new_size);
+
+        char* tmp_heap = new char[new_capacity + 1];
+
+        char* origin_ptr = data();
+
+        std::memcpy(tmp_heap, origin_ptr, offset);
+        std::memcpy(tmp_heap + offset, ptr, count);
+        std::memcpy(tmp_heap + offset + count, origin_ptr + offset,
+                    size_ - offset + 1);  // 含原末尾 '\0'
+
+        if (!uses_local_buffer())
+            delete[] heap_buf_;
+
+        heap_buf_ = tmp_heap;
+        capacity_ = new_capacity;
+    }
+
+    size_ = new_size;
+
+    return *this;
+}
+
+String::iterator String::insert(const_iterator where, char ch)
+{
+    auto offset = static_cast<std::size_t>(where - data());
+    check_offset(offset);
+
+    char tmp[1] = {ch};
+    insert(offset, tmp, 1);
+
+    return data() + offset;
+}
+
 bool String::uses_local_buffer() const noexcept
 {
     return capacity_ == kLocalCapacity;
@@ -450,22 +563,23 @@ void String::append_impl(const char* src, std::size_t n)
     if (n == 0)
         return;
 
-    if (n > kMaxCapacity - size_)
-        throw std::length_error("String capacity exceeds max size");
-
-    std::size_t new_size = size_ + n;  // 注：new 前不能改 size_，不能在此处先赋值
-
-    if (new_size <= capacity_) {  // 无需扩容
+    if (n <= capacity_ - size_) {  // 无需扩容
         char* ptr = data();
 
         // memcpy 安全性说明：合法自引用下，src + (n - 1) <= data() + (size_ - 1)，
         // data() + size_ 是 '\0'，从 data() + size_ 写入不会与 [src, src + (n - 1)] 重合
         std::memcpy(ptr + size_, src, n);
-        ptr[new_size] = '\0';
+
+        size_ += n;
+
+        ptr[size_] = '\0';
     }
     else {  // 需要扩容
+        if (n > kMaxCapacity - size_)
+            throw std::length_error("String capacity exceeds max size");
 
-        // 注：new 前不能改 capacity_，不能在此处先赋值
+        // 注：new 前不能改 size_、capacity_，不能在此处先赋值
+        std::size_t new_size = size_ + n;
         std::size_t new_capacity = std::max(grow_capacity(capacity_), new_size);
 
         char* tmp_heap = new char[new_capacity + 1];
@@ -478,10 +592,15 @@ void String::append_impl(const char* src, std::size_t n)
             delete[] heap_buf_;
 
         heap_buf_ = tmp_heap;
+        size_ = new_size;
         capacity_ = new_capacity;
     }
+}
 
-    size_ = new_size;
+void String::check_offset(std::size_t offset)
+{
+    if (offset > size_)
+        throw std::out_of_range("offset > size_");
 }
 
 bool operator==(const String& lhs, const String& rhs) noexcept
