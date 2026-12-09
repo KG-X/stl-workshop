@@ -3,8 +3,12 @@
 从 0 到 1 手写 STL 风格容器（String → Vector → …），完整掌握现代 C++ 工程化：
 CMake 双端构建、调试、测试与 AI 协作规范。
 
-- **课程资料**：[docs/teaching-plan.md](docs/teaching-plan.md)（教学计划 / 进度 / 决策记录，活文档）
-- **AI 协作规范**：[AGENTS.md](AGENTS.md)（人与 AI 共同遵守的红线与约定）
+## 文档导航
+
+- **课程计划 / 进度 / 课程决策**：[docs/teaching-plan.md](docs/teaching-plan.md)
+- **String 设计 / 契约 / D13–D22**：[docs/string-design.md](docs/string-design.md)
+- **通用工程笔记**：[docs/engineering-notes.md](docs/engineering-notes.md)
+- **AI 协作规范**：[AGENTS.md](AGENTS.md)
 - **库工程本体**：[stl/](stl/)（见 [stl/README.md](stl/README.md)）
 
 ## 环境要求
@@ -13,6 +17,8 @@ CMake 双端构建、调试、测试与 AI 协作规范。
 |---|---|
 | Windows | VS2019（MSVC v142）、CMake ≥ 3.21、Git |
 | WSL2 | Ubuntu 22.04、g++、gdb、Ninja、CMake ≥ 3.21 |
+
+完整版本与双端验证记录见 [teaching-plan.md](docs/teaching-plan.md) §2。
 
 ## 快速开始
 
@@ -23,11 +29,17 @@ CMake 双端构建、调试、测试与 AI 协作规范。
 | Windows | `cmake --preset win-msvc` | `cmake --build --preset win-msvc-debug` | `ctest --preset win-msvc-debug` |
 | WSL | `cmake --preset linux-ninja` | `cmake --build --preset linux-ninja` | `ctest --preset linux-ninja` |
 
+完整验证矩阵（含 ASan）与 Windows ASan 注意事项见 [AGENTS.md](AGENTS.md) §3。
+
 ## 目录导航
 
-```
+```text
 .
-├── AGENTS.md          # AI 协作规范：红线 / 目录地图 / 验证入口 / 代码规范
-├── docs/              # 课程资产：教学计划、学习笔记
+├── AGENTS.md          # AI 协作红线、构建/验收入口、代码与测试纪律
+├── README.md          # 仓库门面与导航
+├── docs/
+│   ├── teaching-plan.md      # 课程目标、进度、课程/工具链决策
+│   ├── string-design.md      # String 契约、设计与 D13–D22
+│   └── engineering-notes.md  # 通用工程原则与实践
 └── stl/               # 库工程本体（可整体搬走的独立 CMake 工程）
 ```
