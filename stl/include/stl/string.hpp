@@ -17,7 +17,8 @@ namespace stl {
 // 异常：对 String 对象本身，可能分配的操作失败时提供强异常保证；涉及流的函数按各自契约。
 //       move/swap/析构/默认构造为 noexcept。
 //
-// 容量策略：非移动构造只分配容纳内容所需的最小容量；拷贝赋值在目标容量足够时复用，不主动收缩。
+// 容量：默认构造为空串（capacity() == 默认容量）；从字符序列构造只分配容纳内容所需的最小容量；
+//       拷贝赋值在目标容量足够时复用，不主动收缩。
 //
 class String {
 public:
@@ -30,8 +31,8 @@ public:
     // 异常：可能抛 std::bad_alloc
     String(const char* str);
 
-    // 从字符数组构造：拷贝 n 个字符，允许内嵌 '\0'，不要求以 '\0' 结尾
-    // 前置：ptr != nullptr（含 n == 0 情况）；[ptr, ptr + n) 是有效可读范围
+    // 从字符数组构造：拷贝恰好 n 个字符，允许内嵌 '\0'，不要求以 '\0' 结尾
+    // 前置：ptr != nullptr（n == 0 时也一样）；[ptr, ptr + n) 是有效可读范围
     // 异常：n 超过允许上限抛 std::length_error；分配失败抛 std::bad_alloc
     String(const char* ptr, std::size_t n);
 
@@ -46,7 +47,7 @@ public:
     String(const String& other);
 
     // 拷贝赋值
-    // 策略：容量足够时复用，否则按 other.size() 分配
+    // 容量：足够时复用，否则按 other.size() 分配
     // 异常：强异常保证
     // 自拷贝赋值为 no-op
     String& operator=(const String& other);
@@ -54,7 +55,7 @@ public:
     // 从 C-String 赋值
     // 前置：str != nullptr。
     // 范围：[str, '\0')
-    // 策略：容量足够时复用，否则按 C-String 长度分配
+    // 容量：足够时复用，否则按 C-String 长度分配
     // 异常：强异常保证
     String& operator=(const char* str);
 
@@ -65,7 +66,7 @@ public:
     String& operator=(String&& other) noexcept;
 
     // 无效位置/长度
-    static constexpr auto npos{static_cast<std::size_t>(-1)};
+    static constexpr std::size_t npos{static_cast<std::size_t>(-1)};
 
     // 内容长度
     [[nodiscard]] std::size_t size() const noexcept;
@@ -75,11 +76,13 @@ public:
     [[nodiscard]] std::size_t capacity() const noexcept;
 
     // 扩容
-    // 策略：n <= capacity() 时 no-op，否则 capacity() == n（精确分配）
+    // 容量：n <= capacity() 时 no-op，否则 capacity() == n（精确分配）
     // 异常：超出实现上限抛 std::length_error；强异常保证
     void reserve(std::size_t n);
 
-    // 尽量释放未使用的容量
+    // 释放未使用容量：size() 不超过默认容量时使用内嵌缓冲（capacity() == 默认容量），
+    // 否则 capacity() == size()；已是最小容量时 no-op。
+    // 异常：分配失败抛 std::bad_alloc；强异常保证。
     void shrink_to_fit();
 
     // 返回 C-String 指针
@@ -95,29 +98,34 @@ public:
     void swap(String& other) noexcept;
 
     // 访问
-    // operator[] 不做边界检查
-    // 说明：可读 pos <= size_，可写 pos < size_，写 pos == size_ 或 pos > size_ 属 UB
+    // operator[] 不做边界检查：可读 pos <= size()，可写 pos < size()；
+    // 写 pos == size() 或访问 pos > size() 属 UB。
     [[nodiscard]] char& operator[](std::size_t pos);
     [[nodiscard]] const char& operator[](std::size_t pos) const;
 
-    // at 做检查边界
-    // 说明：pos >= size_ 抛 std::out_of_range
+    // at 做检查边界：pos >= size() 抛 std::out_of_range
     [[nodiscard]] char& at(std::size_t pos);
     [[nodiscard]] const char& at(std::size_t pos) const;
 
     // 拼接
-    // 说明：当字符串长度超出系统允许的最大长度时将抛 std::length_error（目前无法测试该异常）;
-    //      当内存分配失败时抛 std::bad_alloc;
-    //      强异常保证，失败时对象不变。
-    String& append(const char* str);  // [str, '\0')，str != nullptr
+    // append(const char*)：按 C 字符串语义追加 [str, '\0')；str != nullptr。
+    // append(const String&)：按 other.size() 追加全部字节，保留内嵌 '\0'；允许自引用。
+    // 异常：长度超出实现上限抛 std::length_error；分配失败抛 std::bad_alloc；
+    //       强异常保证，失败时对象不变。
+    String& append(const char* str);
     String& append(const String& other);
 
     String& operator+=(const char* str) { return append(str); }
     String& operator+=(const String& other) { return append(other); }
 
     // 后部追加/弹出
+    // push_back：追加一个字符；容量不足时扩容。
+    // 异常：length_error / bad_alloc；强异常保证。
     void push_back(char ch);
-    void pop_back() noexcept;  // 前置条件：!empty()，否则UB
+
+    // pop_back：移除最后一个字符。
+    // 前置：!empty()，否则 UB；不改变 capacity。
+    void pop_back() noexcept;
 
     // 三路字典序比较
     // 返回值：*this 小于 other 返回 < 0，相等返回 0，大于返回 > 0。
@@ -191,21 +199,21 @@ public:
     // ---- 插入 ----
 
     // 在指定偏移处插入字符串
-    // 备注：允许 s 指向本对象；按 size() 保留内嵌 '\0'
+    // 说明：允许 s 指向本对象；按 size() 保留内嵌 '\0'
     // 异常：offset > size() 抛 out_of_range，长度超限抛 length_error，
     //      分配失败抛 bad_alloc；强异常保证
     String& insert(std::size_t offset, const String& s);
 
     // 在指定偏移处插入 C-String
     // 前置：str != nullptr
-    // 备注：允许 str 指向本对象
+    // 说明：允许 str 指向本对象
     // 异常：offset > size() 抛 out_of_range，长度超限抛 length_error，
     //      分配失败抛 bad_alloc；强异常保证
     String& insert(std::size_t offset, const char* str);
 
-    // 在指定偏移处插入指针指向的特定数目的数据
-    // 前置：ptr != nullptr（含 count == 0 情况）；[ptr, ptr + count) 是有效可读范围
-    // 备注：允许 ptr 指向本对象
+    // 在 offset 前插入 [ptr, ptr + count) 的恰好 count 个字符，允许内嵌 '\0'
+    // 前置：ptr != nullptr（count == 0 时也一样）；[ptr, ptr + count) 是有效可读范围
+    // count == 0 为 no-op；允许 ptr 指向本对象
     // 异常：offset > size() 抛 out_of_range，长度超限抛 length_error，
     //      分配失败抛 bad_alloc；强异常保证
     String& insert(std::size_t offset, const char* ptr, std::size_t count);
@@ -245,7 +253,7 @@ private:
     void append_impl(const char* src, std::size_t n);
 
     // 检查输入位置偏移，超出 size() 抛 out_of_range
-    void check_offset(std::size_t offset);
+    void check_offset(std::size_t offset) const;
 
 private:
     union {
@@ -257,9 +265,9 @@ private:
 };
 
 // ---- 比较运算符 ----
-// 全部非成员：让 "abc" == s 与 s == "abc" 都能通过隐式转换工作。
-// 只提供 String/String 重载；C 字符串实参会构造临时 String（M6 接受这次分配）。
-// String/String 比较不分配，可标 noexcept；字面量转换发生在进入函数前，可能抛。
+// 按内容比较（长度 + 字节，内嵌 '\0' 参与）；非成员，C 字符串在两侧都可通过隐式转换参与。
+// C 字符串实参会先转换为 String，可能分配并抛 std::bad_alloc；
+// String/String 比较本身不分配，并标记 noexcept。
 [[nodiscard]] bool operator==(const String& lhs, const String& rhs) noexcept;
 
 [[nodiscard]] inline bool operator!=(const String& lhs, const String& rhs) noexcept
@@ -288,27 +296,22 @@ private:
 }
 
 // ---- 拼接 ----
-// 非成员；lhs 按值接收：左值复制、右值移动，a + b + c 链式时中间结果可移动。
-// s + s 会复制 lhs，rhs 指向原对象，结果是内容翻倍，两个原对象不变。
-// 只提供 String/String；C 字符串通过隐式转换（可能多一次临时分配）。
-// 不标 noexcept：复制和 append 都可能分配；失败时原操作数不变（强保证）。
+// 返回 lhs + rhs 的新字符串；内嵌 '\0' 按 size() 保留。
+// C 字符串实参通过隐式转换参与（可能分配）。
+// 异常：分配失败抛 std::bad_alloc；失败时两个操作数不变（强保证）。
 [[nodiscard]] String operator+(String lhs, const String& rhs);
 
 // ---- 输出 ----
-// 非成员，不 friend。
-// M6 只写字节：写出恰好 size() 个字符，不写结尾 '\0'；内嵌 '\0' 原样输出。
-// 不构造 ostream::sentry，不支持 width/fill 填充；写失败由 os.write 置流状态。
-// 返回 os，支持 os << a << b；不标 noexcept。
+// 写出恰好 size() 个字符，不写结尾 '\0'；内嵌 '\0' 原样输出。
+// 不支持 width/fill 填充；写失败由流状态表示；返回 os，支持链式输出。
 std::ostream& operator<<(std::ostream& os, const String& s);
 
 // ---- 输入 ----
-// 非成员，不 friend。
-// 用 istream::sentry 跳过前导空白并检查流状态；空白分隔符不消费，保证 is >> a >> b 正确。
-// 先读入临时 String，成功后才替换目标：成功是覆盖，不是追加。
+// 跳过前导空白，读取到下一个空白前；空白分隔符不消费，保证 is >> a >> b 正确。
+// 成功是覆盖，不是追加。
 // 无 token：置 failbit，目标保持原值；读到字符后遇 EOF：置 eofbit，目标更新。
 // 分配失败 / badbit：目标不变；流可能已消费字符，不回滚（强目标保证）。
-// 内嵌 '\0' 是普通字符，不是空白；M6 不支持 width 限制。
-// 返回 is，支持 is >> a >> b；不标 noexcept。
+// 内嵌 '\0' 是普通字符；不支持 width 限制。返回 is，支持链式输入。
 std::istream& operator>>(std::istream& is, String& s);
 
 // ---- 字面量 ----

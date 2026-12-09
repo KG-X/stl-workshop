@@ -425,25 +425,26 @@ String& String::insert(std::size_t offset, const char* ptr, std::size_t count)
     // 无需扩容
     if (count <= capacity_ - size_) {
         char* my_ptr = data();
-        char* insert_ptr = my_ptr + offset;
+        char* modified_begin = my_ptr + offset;
+        char* modified_end = my_ptr + new_size;
 
         // 检查待插入数据是否与将改动的数据重叠（自引用）
         // 待插数据：[ptr, ptr + count)
-        // 改动区间：[my_ptr + offset, my_ptr + new_size]
+        // 改动区间：[modified_begin, modified_end]
         std::less<const char*> less;
-        bool no_overlaps = !less(insert_ptr, ptr + count) ||  // ptr + count <= my_ptr + offset
-                           less(my_ptr + new_size, ptr);      // my_ptr + new_size < ptr
+        bool no_overlaps = !less(modified_begin, ptr + count) ||  // ptr + count <= modified_begin
+                           less(modified_end, ptr);               // modified_end < ptr
 
         // 非自引用
         if (no_overlaps) {
-            std::memmove(insert_ptr + count, insert_ptr, size_ - offset + 1);  // 含原末尾 '\0'
-            std::memcpy(insert_ptr, ptr, count);
+            std::memmove(modified_begin + count, modified_begin, size_ - offset + 1);
+            std::memcpy(modified_begin, ptr, count);
         }
         // 自引用
         else {
             String tmp(ptr, count);  // 必须先构造临时对象，再移动数据
-            std::memmove(insert_ptr + count, insert_ptr, size_ - offset + 1);  // 含原末尾 '\0'
-            std::memcpy(insert_ptr, tmp.data(), count);
+            std::memmove(modified_begin + count, modified_begin, size_ - offset + 1);
+            std::memcpy(modified_begin, tmp.data(), count);
         }
     }
     // 需要扩容
@@ -453,12 +454,11 @@ String& String::insert(std::size_t offset, const char* ptr, std::size_t count)
 
         char* tmp_heap = new char[new_capacity + 1];
 
-        char* origin_ptr = data();
+        char* my_ptr = data();
 
-        std::memcpy(tmp_heap, origin_ptr, offset);
+        std::memcpy(tmp_heap, my_ptr, offset);
         std::memcpy(tmp_heap + offset, ptr, count);
-        std::memcpy(tmp_heap + offset + count, origin_ptr + offset,
-                    size_ - offset + 1);  // 含原末尾 '\0'
+        std::memcpy(tmp_heap + offset + count, my_ptr + offset, size_ - offset + 1);
 
         if (!uses_local_buffer())
             delete[] heap_buf_;
@@ -475,11 +475,8 @@ String& String::insert(std::size_t offset, const char* ptr, std::size_t count)
 String::iterator String::insert(const_iterator where, char ch)
 {
     auto offset = static_cast<std::size_t>(where - data());
-    check_offset(offset);
-
     char tmp[1] = {ch};
     insert(offset, tmp, 1);
-
     return data() + offset;
 }
 
@@ -597,7 +594,7 @@ void String::append_impl(const char* src, std::size_t n)
     }
 }
 
-void String::check_offset(std::size_t offset)
+void String::check_offset(std::size_t offset) const
 {
     if (offset > size_)
         throw std::out_of_range("offset > size_");
