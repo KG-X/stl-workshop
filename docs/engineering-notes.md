@@ -1,6 +1,6 @@
 # STL 容器工程笔记（M1–M8）
 
-> **版本** v1.6 · 2026-12-08
+> **版本** v1.7 · 2026-12-09
 > **组织原则**：先规范（怎么做事）、再原则（为什么）、后实例（String 怎么做）、最后附录。
 > **Part A** 工程规范与协作；**Part B** 通用工程原则；**Part C** String 设计档案；
 > **Part D** 清单、事故索引与迁移对照。
@@ -24,6 +24,7 @@
 | const 正确性        | const 重载返回 `const char&`，非 const 返回 `char&`；const 对象不可写 | 容器 const 访问器/迭代器；不从 const 接口泄露可变引用 |
 | 指针比较与来源      | 别名检测用 `std::less<const char*>`，不用内置 `<`；优先用释放顺序消除检测 | 迭代器/缓冲区归属判断；跨对象指针关系运算不可移植 |
 | 迭代器与半开区间    | `iterator = char*`；`end == data + size`；修改 size/capacity 即失效 | Vector 的 begin/end、reserve/insert 失效、范围算法 |
+| 修改与别名          | erase 搬尾部含 `'\0'`；insert 源区间与改写区间相交时先存临时；String/C 串委托长度感知原语 | Vector insert/erase 的移动构造、自引用插入与失效 |
 | 复杂度与均摊        | 2× 几何增长，总拷贝 < 2N                     | Vector 增长因子、摊还 O(1)                             |
 | 测试策略            | 契约断言 vs 白盒断言；失败路径               | 元素生命周期、迭代器失效、ASan                         |
 | 工程规范            | presets、四套构建、提交类型、ADR             | 同左，直接复用                                         |
@@ -173,7 +174,7 @@ ctest --preset linux-ninja
 
 ## A7. ADR 与活文档
 
-- 每个非显然取舍写进 [teaching-plan.md](teaching-plan.md) §3（结论 + 一句话理由，D1–D19）；
+- 每个非显然取舍写进 [teaching-plan.md](teaching-plan.md) §3（结论 + 一句话理由，D1–D22）；
 - 语义变更（如 capacity 口径）要在依赖功能之前完成，并在同一个 commit 更新代码、测试、文档；
 - 允许实现比标准更强的契约（被移后为空、`shrink_to_fit` 绑定），前提是注释写清、测试钉死；
 - 笔记、README 不复制 ADR 表格；用“链接 + 映射”表达引用，避免两处维护造成漂移；
@@ -335,6 +336,7 @@ ctest --preset linux-ninja
 **String 落点**：
 
 - C 串构造、带长度构造、拷贝构造、拷贝赋值、C 串赋值共享“按长度建立内容”的逻辑，统一走 `assign_from(src, n)`；构造/赋值失败时对象不变，自引用 C 串用 `memmove`。填充构造的源不是字符区间，复用 `reserve` + 填充，不为它硬套 `assign_from`。
+- `insert(pos, const String&)` / `insert(pos, const char*)` 委托 `insert(pos, ptr, count)`；`insert(const_iterator, char)` 用 1 字节局部源委托同一原语；`erase` 的迭代器重载共享索引实现。统一的是“按区间修改、保持结尾符”的契约。
 - 移动构造与移动赋值共享“转移缓冲 + 重置源”的 7 行；当前保留少量重复，换取四象限分派直观、无临时对象。若未来重复扩大，再考虑 `take_from` 或 move-and-swap。
 - `reallocate` 与 `append_impl` 不强行合并：append 有自引用和融合式分配，语义与 reallocate 不同；合并会引入额外条件分支，反而更难审查。
 - 判断标准：重复的是“契约”还是“巧合”？契约相同 → 抽；只是代码形状相似 → 先保留。
@@ -483,12 +485,15 @@ append 需要扩容时：
 
 - `String(const char* s)` 与 `std::string` 一致，**不加 `explicit`**，允许 `String s = "abc";`；代价是隐式转换，需在文档中说明；
 - `String(const char*, std::size_t)` 与 `String(std::size_t, char)` 同样不加 `explicit`；后者 count-first 与 std 一致；`String('x', 3)` 会按整数转换命中填充构造（`'x'→size_t`、`3→char`），属调用方错误；`String(0, 0)` 会二义，测试里避免（std 的可用性依赖实现细节，不是可移植契约）；`String(nullptr, 0)` 违反前置，不测试；
+- `npos` 是 `static constexpr std::size_t`；`erase` 有索引和迭代器两类重载。裸指针迭代器使 `erase(0)`、`erase(0, 0)` 二义；清空用 `erase()` 或 `erase(begin(), end())`；
+- `insert` 公开 String / C 串 / 指针+count / 迭代器字符四种；不提供 fill `insert(pos, count, char)`。`insert(0, 'x')` 命中迭代器重载（0 是空指针），`insert(0, 0, 'x')` 在移除 fill 后命中指针重载（nullptr、count=120）；测试与文档都避免 0 字面量；
+- `_s` 在 `stl::string_literals` 中，使用 `using namespace stl::string_literals;`；与 `std::string_literals` 的 `s` 后缀可共存，细节见 C13；
 - `operator=(const char*)` 与 `operator=(const String&)`、`operator=(String&&)` 三者并存：左值走拷贝、临时量走移动、C 字符串走 `assign_from`；C 字符串指向自身缓冲时用 `memmove`；
 - `operator=` 返回 `String&`；链式赋值 `a = b = c` 的外层是拷贝（返回值是左值）；
 - `swap(String&) noexcept`：交换内容、size、capacity；四象限分派；自交换显式守卫；`std::swap` 由移动构造 + 两次移动赋值组成；
 - `c_str()` 返回内部缓冲指针（SSO 时指向对象内部）；任何扩容/收缩/赋值都可能使其失效；`append` / `operator+=` 扩容时同样失效，文档中写明；
 - `operator[]` 不检查边界、非 const 返回 `char&`、const 返回 `const char&`；`at()` 检查并在 `pos >= size_` 时抛 `std::out_of_range`；写入 `pos == size_` 属 UB；
-- 访问器 `size/empty/capacity/c_str` 全部 `noexcept`；`reserve/push_back/shrink_to_fit/append/operator+=` 都可能分配，不标 `noexcept`；`at` 抛异常，`operator[]` 不抛但越界是 UB。
+- 访问器 `size/empty/capacity/c_str` 全部 `noexcept`；`reserve/push_back/shrink_to_fit/append/operator+=/insert` 都可能分配，不标 `noexcept`；`erase` 不分配，但索引重载会抛 `out_of_range`，也不标 `noexcept`；`at` 抛异常，`operator[]` 不抛但越界是 UB。
 
 ## C8. 与 std::string 的对照
 
@@ -504,6 +509,9 @@ append 需要扩容时：
 | `String(s,n)`    | 恰好 n 字节，允许内嵌 `'\0'`；`n==0` 空串，`s` 仍须非空 | 同；标准要求 `s` 指向至少 n 个元素，`nullptr/0` 非正式保证 | 不把实现的 nullptr 容忍当契约 |
 | `String(n,ch)`   | count-first；容量 `max(n,N)`    | count-first；容量至少 n | 参数顺序对齐 std；容量按构造最小 |
 | 构造容量         | `max(n,N)`（N=15）              | 至少 n，实现可多给     | 我们绑定最小容量             |
+| erase            | `npos`；`pos>size` 抛 `out_of_range`；count 截断；迭代器参数 `const_iterator`；改变 size 全失效 | 同；`const_iterator` 是类，`erase(0)` 选索引重载 | 我们的裸指针导致 `erase(0)`/`erase(0,0)` 二义，需文档规避 |
+| insert           | String / C 串 / 指针+count / 迭代器字符；无 fill(count,char)；自引用安全 | 有 fill `insert(pos,count,char)`；语义相同 | 移除 fill 是 API 裁剪；长度感知原语覆盖内嵌 `'\0'` |
+| 字面量 `_s`      | `stl::string_literals`；按字面量长度构造 | `std::string_literals` 的 `s`；长度同样完整 | 后缀不同，可共存；不照抄命名空间层级 |
 
 **结论**：向 std 对齐的是**契约与单位**；不要对齐**实现现状**（SSO 容量、reserve 精确性、moved-from 形状、`nullptr/0` 容忍）。
 
@@ -516,6 +524,8 @@ append 需要扩容时：
 | 忘记 `delete[]` 只在 Linux 报 | MSVC ASan 没有 LeakSanitizer                                      | Linux ASan 做泄漏门禁；Windows 用 CRT 调试堆       |
 | capacity 差 1                 | 口径混用（含/不含 `'\0'`）                                        | 统一为字符数；缓冲 = capacity+1；不变量 + 测试     |
 | 填充构造 size 未更新          | `reserve` + `memset` 后忘记写 `size_`；`size()==0` 但缓冲有内容   | 填充成功后立即 `size_ = n`；测试逐 n 检查 size/内容/拷贝构造 |
+| erase 后结尾符未搬            | `memmove` 长度少 `+1`，只搬有效字符不搬 `'\0'`                     | `memmove(..., size-pos-count+1)`；测试检查 `c_str()[size()]` |
+| `insert(0,0,'x')` 误命中      | 移除 fill 后 `0→const char*`，第三参数 `'x'→count`                | 文档/测试避免 0 字面量；必要时再加 deleted 保护重载        |
 | 自移动后对象被清空            | 移动赋值缺守卫；自移动时执行了清空源                              | 守卫放在移动赋值入口                               |
 | 赋值后容量丢失                | 临时量触发了移动赋值                                              | 明确值类别；容量策略测试                           |
 | 扩容后读到旧指针              | `c_str()`/迭代器失效                                              | 文档化失效规则；白盒测试注明                       |
@@ -528,6 +538,7 @@ append 需要扩容时：
 
 - 构造：默认（SSO，`capacity()==N`）、空串、短串、长串、任意 C 字符串（`nullptr` 是前置条件违反，不测）；SSO 边界 `N-1/N/N+1/N+2` 的构造/copy/move；
 - 带长度/填充构造：`String(s,n)` 的 `n==0`（`s` 非空；`nullptr` 是前置违反，不测）、截断、`n==strlen`、源不以 `'\0'` 结尾、n 含源结尾 `'\0'`、内嵌/全 `'\0'`、`N-1/N/N+1/N+2`、长串；`String(n,ch)` 的 `n==0`、边界、逐字节、全 `'\0'`、拷贝构造；构造后同时断言 `size()`、`c_str()[size_]`、`memcmp`，填充构造尤其防“只填充没设 `size_`”；
+- 字面量 / erase / insert：`_s` 的类型/空串/内嵌 `'\0'`/长字面量/与 std `s` 共存；erase 索引+迭代器、`count=0/1/剩余/npos`、`pos==size`、`out_of_range`、内嵌 `'\0'`、capacity/指针不变、结尾符；insert 的 String/C 串/指针+count/迭代器字符、`count=0`、SSO→heap、`reserve` 原地、自引用前缀/跨点/尾部/整串、C 串 `strlen` 与 String `size()` 的内嵌 `'\0'` 差异、`out_of_range`/`length_error`、失败不变；不要写 `erase(0)`、`erase(0,0)`、`insert(0,'x')`、`insert(0,0,'x')`；
 - 拷贝：深拷贝、容量策略（本地/本地、堆/堆、短→长、长→短）、短内容堆串（`reserve` 后 size 仍小）的拷贝构造/赋值、自赋值、链式、空串；C 字符串指向自身缓冲的赋值；
 - 移动：源 local/heap、短内容堆串、堆→堆、源为空、源可复用、自移动 no-op、链式移动、`std::vector<String>` 扩容；移动后源 `capacity()==N` 是实现值，不是契约；
 - 容量：默认 `capacity()==N`；`reserve(n<=N)` no-op；`reserve(N+1)` 精确分配；`shrink_to_fit` 短串→N、长串→size、二次 no-op；`reserve(SIZE_MAX)` 抛 `length_error` 且对象不变；`push_back`/`append` 从 N→N+1 的 SSO/堆边界；
@@ -583,6 +594,45 @@ append 需要扩容时：
 - 测试：空串/短串/长串、const/非 const、range-for、反向、`data/front/back`、`pop_back`、内嵌 `'\0'`、算法与 `std::begin/cbegin/rbegin`。I/O 测试使用标准 `stringstream` 作为流缓冲，不把 `std::string` 当作 String 的替身。
 - SSO 后，涉及“迭代器等于内部缓冲指针”的白盒断言按模式分支：local 的 `data()` 指向对象内部，move/swap 后旧指针失效；heap 源 move 后物理指针可能仍有效，但契约上仍失效。
 
+## C13. M8 字面量、erase/insert（D20 / D21 / D22）
+
+### `npos` 与 erase
+
+- `npos`：`static constexpr std::size_t npos = static_cast<std::size_t>(-1)`；C++17 静态 constexpr 成员隐式 inline，不需要类外定义。
+- 索引重载：`erase(pos = 0, count = npos)`；`pos > size()` 抛 `out_of_range`；`count = min(count, size() - pos)`；`pos == size()`/`count == 0` 是 no-op。
+- 不分配、`capacity()` 不变；`memmove(data()+pos, data()+pos+count, size()-pos-count+1)` 必须包含结尾 `'\0'`，最后更新 `size_`。少搬 `+1` 会让 `c_str()` 暴露旧字符，直接违反不变量。
+- 迭代器重载：`erase(const_iterator)` / `erase(const_iterator first, last)`；前置有效范围，无效是 UB，不做运行期检查；先算 offset/count，再委托索引重载；返回删除区间之后的位置（原 `last` 或 `end()`）。
+- 裸指针迭代器使 `erase(0)`、`erase(0,0)` 与迭代器重载二义；清空用 `erase()`/`erase(begin(), end())`，测试不要写 `erase(0)`。
+- 失效：改变 size 的 erase 使所有迭代器/指针/引用失效；`count == 0`/空范围不改变 size，不失效。
+- 异常：只有索引重载可能抛 `out_of_range`；不标 `noexcept`。
+
+### insert
+
+- 公开重载：`insert(pos, const String&)`、`insert(pos, const char*)`、`insert(pos, const char*, count)`、`iterator insert(const_iterator, char)`；不提供 `insert(pos, count, char)`。
+- `insert(pos, const char*)` 前置 `str != nullptr`（内部 `strlen`）；`insert(pos, const String&)` 的 `data()` 即使空串也非空，`size()==0` 时是 no-op。
+- `String` 重载委托 `insert(pos, s.data(), s.size())`；`const char*` 重载委托 `insert(pos, str, strlen(str))`；迭代器字符插入用一个 1 字节局部源委托 `insert(offset, ptr, 1)`。
+- 长度感知原语：前置 `ptr != nullptr`（`count == 0` 也一样）且 `[ptr, ptr+count)` 有效可读；`pos > size()` 抛 `out_of_range`；`count == 0` 在检查位置后直接返回；`size()+count` 超限抛 `length_error`；拷贝恰好 count 字节，允许内嵌 `'\0'`。
+- 原地路径（`new_size <= capacity()`）：先算 `new_size = size()+count`；源区间 `[ptr, ptr+count)` 与改写区间 `[data()+pos, data()+new_size]` 相交时，先构造临时 `String` 再 `memmove`；源区间结束于 `pos` 之前可免临时。用 `std::less<const char*>` 做区间比较，不用内置 `<`。
+- 扩容路径（`new_size > capacity()`）：`new_capacity = max(grow_capacity(capacity()), new_size)`；先 `new`，按 prefix + 源 + suffix 拷贝，最后释放旧缓冲。旧缓冲在拷贝期间存活，因此自引用不需要临时对象或别名检测。
+- `pos > size()`、长度检查都在分配/修改前；`new`/临时对象是唯一可能失败点；之后 `memmove`/`memcpy` 不抛，强异常保证成立。
+- 自引用：`s.insert(pos, s)`、`s.insert(pos, s.c_str())`、`s.insert(pos, s.c_str()+k)`；String 重载按 `size()` 保留内嵌 `'\0'`，C 串重载按 `strlen` 截断。
+- 失效：改变 size 的 insert 使所有迭代器/指针/引用失效；`count == 0`/空源不改变 size，不失效。
+- 重载坑：`insert(0, 'x')` 命中 `insert(const_iterator, char)`（0 是空指针）；移除 fill 后 `insert(0, 0, 'x')` 命中 `insert(size_t, const char*, size_t)`（nullptr、count=120），`insert(0, 0, 0)` 同理。文档和测试都避免 0 字面量；若真要恢复 fill，需重新评估这组重载。
+
+### 字面量 `_s`
+
+- `inline namespace string_literals` 中提供 `inline String operator""_s(const char*, std::size_t)`，定义在头文件；返回 `String(str, n)`。
+- `n` 是字面量完整长度：含内嵌 `'\0'`，不含隐式结尾；`""_s` 的 n=0 得到空串，`"a\0b"_s` 的 size() 是 3。
+- 不能 `constexpr`（`String` 非 literal type），不能 `noexcept`（长字面量会分配）；`inline` 头文件定义避免 ODR。
+- 使用 `using namespace stl::string_literals;`；与 `std::string_literals` 的 `s` 后缀不冲突。`static_assert` 可检查 `decltype("abc"_s)` 是 `stl::String`，长度在运行时测。
+
+### 测试要点
+
+- `npos` 用 `static_assert` 钉住；字面量测类型、空串、内嵌 `'\0'`、长字面量、与 std 后缀共存。
+- erase 每个真正删除字符的路径都要检查 `c_str()[size()] == '\0'`；这是本次实现最初漏掉 `+1` 时唯一暴露问题的断言。
+- insert 自引用至少覆盖：整串、末尾、前缀、正好结束于插入点、跨插入点、尾部源、C 串内嵌 `'\0'`、长串扩容；扩容/原地两条路径都测。
+- 避免 UB 调用：`erase(0)`、`erase(0,0)`、`erase(end())`、`insert(0,'x')`、`insert(0,0,'x')` 不写进测试。
+
 ---
 
 # Part D · 附录
@@ -601,6 +651,9 @@ append 需要扩容时：
 - [ ] 相同功能是否抽成了 helper/统一入口？抽象是否服务不变量和可读性，而不是单纯为去重？（B13）
 - [ ] 长度/容量单位统一吗？结尾符只在实现内部吗？
 - [ ] 带长度构造是否按 n 字节而不是 C 串语义？`n == 0` 时 `s != nullptr` 的前置写清了吗？填充构造是否在填充后设置 `size_`？
+- [ ] erase 搬尾部时把结尾 `'\0'` 一起搬了吗（长度 `size-pos-count+1`）？
+- [ ] insert 是否按“源区间 vs 改写区间”处理自引用？扩容路径是否保留旧缓冲到拷贝完成？`count == 0` 是否早退？
+- [ ] 裸指针迭代器下的 `erase(0)` / `insert(0, ...)` 重载坑是否文档化并在测试中规避？
 - [ ] 所有算术在溢出前判断了吗？超限抛 `length_error` 了吗？
 - [ ] const 访问器是否只返回 `const` 引用？非 const 对象才暴露可写引用吗？
 - [ ] 指针归属/别名判断是否避免了跨对象内置 `<`？能否用操作顺序消除检测？
@@ -627,6 +680,8 @@ append 需要扩容时：
 | 只在 Linux 报泄漏          | MSVC ASan 无 LSan                     | Linux ASan 门禁；Windows CRT 调试堆 |
 | capacity 差 1              | 含/不含 `'\0'` 的口径混用             | 统一字符口径；缓冲 = capacity+1     |
 | `size()==0` 但数据有内容   | 填充构造漏设 `size_`                  | 构造后立即设 `size_`；逐 n 测 size/内容/拷贝 |
+| erase 后 `c_str()` 有尾随字节 | `memmove` 长度少 `+1`，没搬结尾 `'\0'` | 搬尾部长度 `size-pos-count+1`；检查 `c_str()[size()]` |
+| `insert(0,0,'x')` 静默走错重载 | 移除 fill 后 `0→const char*`、`'x'→count` | 文档/测试避免 0 字面量；必要时加 deleted 保护 |
 | 静默的错误容量             | 无符号乘法先回绕再比较                | 先判断后计算；`kMaxCapacity`        |
 | 自移动后对象为空           | 移动赋值缺守卫                        | 守卫放在移动赋值入口                |
 | 赋值后容量丢失             | 临时量触发移动赋值                    | 明确值类别；容量策略测试            |
@@ -643,7 +698,7 @@ append 需要扩容时：
 | 容量单位 = 字符              | 容量单位 = 元素                                           |
 | `push_back(char)`            | `push_back(const T&)` / `push_back(T&&)` / `emplace_back` |
 | 移动构造 `noexcept`          | 元素移动构造 `noexcept` 决定 vector 扩容是否移动          |
-| erase/insert 搬移 = 移动赋值 | 同样用移动赋值，无拷贝回退；迭代器失效更严格              |
+| erase/insert 搬移 = `memmove`/拷贝（char） | Vector 用移动赋值，无拷贝回退；迭代器失效更严格 |
 | 扩容失败回滚                 | 元素构造失败：销毁已构造元素、释放新缓冲，保持强保证      |
 | `s = s` 自赋值               | `v.insert(v.begin(), v[0])` 自引用插入是额外陷阱          |
 
@@ -660,16 +715,19 @@ append 需要扩容时：
 | D17  | SSO 存储与模式判别                     | C1 / C2      |
 | D18  | SSO 下的拷贝、赋值与交换               | C3 / C7 / C10 |
 | D19  | 带长度构造与填充构造                   | C3 / C7 / C8 / C10 |
+| D20  | `npos` 与 erase                        | C7 / C8 / C13 |
+| D21  | insert 与自引用                        | C7 / C8 / C13 |
+| D22  | 字面量 `_s`                            | C7 / C8 / C13 |
 
 完整记录（背景、理由、日期）见 [teaching-plan.md](teaching-plan.md) §3；
 若本笔记与 ADR 冲突，以 ADR 为准。
 
 ## D5. 参考
 
-- [teaching-plan.md](teaching-plan.md)：课程进度与 D1–D19 决策记录
+- [teaching-plan.md](teaching-plan.md)：课程进度与 D1–D22 决策记录
 - [AGENTS.md](../AGENTS.md)：构建入口、代码规范、提交与 AI 协作红线
 - [string.hpp](../stl/include/stl/string.hpp)：契约与不变量
-- [string.cpp](../stl/src/string.cpp)：RAII、拷贝/移动、容量管理、访问与追加实现
+- [string.cpp](../stl/src/string.cpp)：RAII、拷贝/移动、容量管理、访问/修改、erase/insert 实现
 - [test_string.cpp](../stl/tests/test_string.cpp)：契约/白盒测试范例
 
-> 维护约定：Part A/B 保持稳定；Part C 随 M5–M8 追加（访问与修改、运算符、迭代器、SSO）。每个里程碑只追加“新接口的陷阱与测试方法”，不重写通用规则。
+> 维护约定：Part A/B 保持稳定；Part C 随 M5–M8 追加（访问与修改、运算符、迭代器、SSO、字面量与 erase/insert）。每个里程碑只追加“新接口的陷阱与测试方法”，不重写通用规则。

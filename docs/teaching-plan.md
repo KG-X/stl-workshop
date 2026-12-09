@@ -1,6 +1,6 @@
 # STL 容器工坊 · 教学计划
 
-> **版本** v1.7 · 2026-12-08 更新
+> **版本** v1.8 · 2026-12-09 更新
 > **性质**：活文档——随课程推进持续勾选进度、追加决策记录。
 > **读者**：学员本人 + 辅助 AI。项目骨架建成后，本文将被 `README.md` 与 `AGENTS.md` 引用。
 
@@ -51,6 +51,9 @@
 | D17 | SSO 存储与模式判别 | `union { char* heap_buf_; char local_buf_[kLocalCapacity+1]; }` + `size_` + `capacity_`；`kLocalCapacity=15`（x64 下 union 16 字节，`sizeof(String)==32`）；`capacity_==N` 时 local 活跃，`>N` 时 heap 活跃；堆容量永远 `>N`；默认构造为空 SSO 串；依赖 trivial union + capacity 判别，不读取非活跃成员 | 短串零堆分配；用已有 capacity 字段作判别，不增加 flag；15 由 16 字节内嵌缓冲布局决定，不照抄 std 实现值 |
 | D18 | SSO 下的拷贝、赋值与交换 | 拷贝构造按 size 最小分配（`size<=N` → local cap N，否则 heap cap=size，不继承源空闲容量）；拷贝赋值容量足够复用，否则按 `other.size()` 分配；`assign_from(src,n)` 统一构造/赋值路径，C 串自引用赋值用 `memmove`；`swap` 交换内容/size/capacity，自交换 no-op；移动/交换使所有迭代器、指针、引用失效 | 容量是资源不是值；SSO 的最小容量是 `max(size,N)`；`swap` 容量交换作为契约，便于复用和测试；`memmove` 处理重叠赋值，避免 UB |
 | D19 | 带长度构造与填充构造 | `String(const char* s, std::size_t n)`：前置 `s != nullptr` 且 `[s, s+n)` 有效（`n == 0` 时 `s` 仍须非空）；按恰好 n 个字符拷贝，允许内嵌 `'\0'`，不要求以 `'\0'` 结尾；`n == 0` 构造空串；容量 `max(n, kLocalCapacity)`；超 `kMaxCapacity` 抛 `std::length_error`。`String(std::size_t n, char ch)`：构造 n 个 ch，参数顺序对齐 `std::basic_string(size_type, charT)`，容量同上；`n == 0` 为空串。两者超 `kMaxCapacity` 均抛 `std::length_error`，分配失败抛 `std::bad_alloc`，构造失败不泄漏。现有 C 串/拷贝构造保持独立；长度构造复用 `assign_from`，填充构造复用 `reserve` + 填充 | 长度构造是 C 串/拷贝构造的自然泛化；填充构造补齐 std 初始化形态；按构造最小容量与 D18 一致；参数顺序跟 std，避免自创 API |
+| D20 | `npos` 与 `erase` | 引入 `npos`；`erase(pos = 0, count = npos)`、`erase(const_iterator)`、`erase(const_iterator first, last)`；`pos > size()` 抛 `std::out_of_range`；`count` 截断到剩余长度；`pos == size()`/`count == 0` no-op；迭代器重载前置有效范围，无效是 UB，返回被删区间之后的位置；不分配、`capacity` 不变，`memmove` 搬尾部时必须包含结尾 `'\0'`（长度 `size - pos - count + 1`）；改变 size 使所有迭代器/指针/引用失效；裸指针迭代器使 `erase(0)`/`erase(0, 0)` 与迭代器重载二义，文档化并在测试中规避 | 与 std 语义对齐；erase 不分配，保留 capacity；结尾符是硬不变量；裸指针二义是 `iterator = char*` 的已知代价 |
+| D21 | `insert` 与自引用 | 公开 `insert(pos, const String&)`、`insert(pos, const char*)`、`insert(pos, const char* ptr, count)`、`iterator insert(const_iterator, char)`；前两者委托长度感知原语（C 串用 `strlen`，String 用 `size()`）；`pos > size()` 抛 `out_of_range`；`count == 0` no-op；`size + count` 超限抛 `length_error`；原地路径按“源区间 `[ptr, ptr+count)` 与改写区间 `[data()+pos, data()+new_size]` 相交”判断，命中先构造临时 `String`；前缀源结束于 `pos` 前可免临时；扩容路径先分配新缓冲，prefix + 源 + suffix 写完再释放旧缓冲；容量按 `max(2×capacity, new_size)`；强异常保证。不实现 `insert(pos, count, char)`（低使用；0 字面量重载风险），但文档化 `insert(0, 'x')`/`insert(0, 0, 'x')` 的误命中 | 一个按字节原语统一 String/C 串/迭代器字符插入；区间相交判断比“ptr 是否在缓冲内”完整；扩容保留旧缓冲使自引用安全；放弃 fill 重载保持接口小，代价是 0 字面量调用需文档约束 |
+| D22 | 字面量 `_s` | `inline namespace string_literals` 中提供 `inline String operator""_s(const char*, std::size_t)`，定义在头文件；按 n 个字符构造并保留内嵌 `'\0'`（n 不含字面量隐式结尾）；使用方 `using namespace stl::string_literals;`；与 `std::string_literals` 的 `s` 后缀不冲突；不能 `constexpr`（String 非 literal type）、不能 `noexcept`（长字面量分配） | 两参形式才匹配字符串字面量；长度保留内嵌 `'\0'`；inline namespace 便于选择性 using；inline 头文件定义避免 ODR |
 
 ## 4. 目标目录结构（第 1 课落地）
 
@@ -104,12 +107,12 @@ E:\Code\STL\                  ← 仓库根 = 课程容器
 > 1. **SSO（小字符串优化）**：设计短串内嵌缓冲（union + char 数组），默认 `capacity`、move/swap、`data`/迭代器失效都要重新定义；M1–M7 的 heap-only 假设（默认 capacity=0、移动后指针、白盒指针断言）必须逐项重审。对标 std::string 的契约，不照抄其 15/22 等实现值。
 > 2. **异常安全等级**：为构造/赋值/`append`/`insert`/`erase`/`reserve`/`shrink_to_fit`/`operator>>` 等逐个标注 no-throw / 强保证 / 基本保证；重点讨论 `insert` 分配失败、`erase`/`insert` 的移动顺序、自引用操作的回滚。
 > 3. **带长度构造**：`String(const char* s, std::size_t n)`（按 n 个字符构造，允许内嵌 `'\0'`；前置 `s != nullptr`，`n == 0` 也不例外），以及 `String(std::size_t n, char ch)`（参数顺序对齐 std）；容量均为 `max(n, N)`；测试用 `size()` + `memcmp`，覆盖内嵌 `'\0'` 的构造、拷贝/移动、`reserve`/`shrink_to_fit`、`append` 与下标/迭代器访问。
-> 4. **字面量构造**：`operator""_s(const char* s, std::size_t n)`，按长度构造并保留内嵌 `'\0'`；支持 `"abc"_s`、`"a\0b"_s`。建议放在 `namespace stl { inline namespace literals { ... } }`，使用方 `using namespace stl::literals;`；C++17 UDL，注意与 `std::string_literals` 的 `s` 后缀区分。
-> 5. **erase**：`erase(pos = 0, count = npos)`、`erase(iterator)`、`erase(iterator first, iterator last)`；引入 `npos`；`pos > size` 抛 `std::out_of_range`；不改变 capacity；移动后续字符并补 `'\0'`；返回 `String&`/`iterator`；明确迭代器失效规则；测试内嵌 `'\0'`。
-> 6. **insert**：至少 `String& insert(pos, const String&)`、`String& insert(pos, const char*)`、`String& insert(pos, count, char)`；可选 `iterator insert(iterator pos, char ch)`；`pos > size` 抛 `std::out_of_range`；自引用插入（`s.insert(0, s)`）必须先处理别名；扩容走增长策略；明确强/基本保证与插入后的迭代器失效；测试内嵌 `'\0'`。
+> 4. **字面量构造**：`operator""_s(const char* s, std::size_t n)`，按长度构造并保留内嵌 `'\0'`；支持 `"abc"_s`、`"a\0b"_s`。实际放在 `namespace stl { inline namespace string_literals { ... } }`，使用方 `using namespace stl::string_literals;`；C++17 UDL，注意与 `std::string_literals` 的 `s` 后缀区分。
+> 5. **erase**：`npos`；`erase(pos = 0, count = npos)`、`erase(const_iterator)`、`erase(const_iterator first, last)`；`pos > size` 抛 `std::out_of_range`；count 截断到剩余长度；不改变 capacity；`memmove` 搬尾部时包含结尾 `'\0'`；返回 `String&`/`iterator`；改变 size 使所有迭代器失效；`erase(0)`/`erase(0, 0)` 因裸指针迭代器二义，测试规避。
+> 6. **insert**：`insert(pos, const String&)`、`insert(pos, const char*)`、`insert(pos, const char*, count)`、`iterator insert(const_iterator, char)`；前两者委托长度感知原语；`pos > size` 抛 `std::out_of_range`；自引用按“源区间与改写区间相交”处理；扩容走增长策略；强异常保证；不实现 `insert(pos, count, char)`，文档化 `insert(0, 'x')`/`insert(0, 0, 'x')` 的重载误命中。
 > 7. **测试与对照**：覆盖 SSO/heap 边界、长短串、内嵌 `'\0'`、字面量、erase/insert 的边界/自引用/异常/容量交互；四套 preset + ASan；更新旧测试中依赖 heap-only 的指针断言。建议顺序：SSO 存储与 move/swap → 带长度/填充构造 → 字面量 `_s` → erase/insert → 异常安全与 std::string 对照。
 
-> **M8 子阶段 1/2 进度（2026-12-08 记）**：子阶段 1（SSO 存储、copy/move/swap）与子阶段 2（带长度构造、填充构造、内嵌 `'\0'`/边界/拷贝移动测试）已落地；四套 preset + ASan 全绿。M8 整体仍未勾选（子阶段 3：字面量、erase/insert 待做）。
+> **M8 子阶段 1–3 进度（2026-12-09 记）**：子阶段 1（SSO 存储、copy/move/swap）、子阶段 2（带长度/填充构造）与子阶段 3（`_s`、erase、insert、自引用与长度感知插入）已落地；四套 preset + ASan 全绿。M8 整体仍未勾选（子阶段 4：总结、代码/测试结构复查与文档收尾）。
 
 ### 阶段 C：展望（另行规划）
 
