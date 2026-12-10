@@ -1,6 +1,6 @@
 # STL 容器工坊 · 教学计划
 
-> **版本** v1.10 · 2026-12-09 更新
+> **版本** v1.11 · 2026-12-10 更新
 > **性质**：活文档——随课程推进持续勾选进度、追加决策记录。
 > **读者**：学员本人 + 辅助 AI。本文由 `README.md` 与 `AGENTS.md` 引用。
 > **配套**：String 设计与 D13–D22 决策见 [string-design.md](string-design.md)；通用工程原则见 [engineering-notes.md](engineering-notes.md)。
@@ -10,7 +10,7 @@
 ## 1. 项目目标
 
 1. **从 0 到 1 手写 STL 风格容器**（String → Vector → …），吃透背后的内存模型、值语义与设计取舍；
-2. **同步学会现代 C++ 工程化**：CMake（多配置 / 跨平台 / Presets）、Git、VSCode 调试、测试习惯、AI 协作规范。
+2. **同步学会现代 C++ 工程化**：CMake（多配置 / 跨平台 / Presets）、Git、VSCode 调试、标准化测试（Catch2 + CTest）、CI、AI 协作规范。
 
 ## 2. 环境基线（2026-10-27 双端验证通过）
 
@@ -35,7 +35,7 @@
 |---|---|---|---|
 | D1 | 工具链 | Windows=MSVC（VS2019），Linux=WSL2 gcc；不引入 MSYS2 | 双生态恰好覆盖多配置/单配置两种构建范式，正是学习目标 |
 | D2 | C++ 标准 | C++17 起步 | 聚焦容器本质；M6 后视需要评估升 C++20 |
-| D3 | 目录布局 | `include/stl` + `src` + `tests` + `examples` + `docs`（Pitchfork 精神） | 公开/私有以 include 划界；生态与 AI 最熟悉的形态 |
+| D3 | 目录布局 | `include/stl` + `src` + `tests` + `examples` + `third_party` + `docs`（Pitchfork 精神） | 公开/私有以 include 划界；生态与 AI 最熟悉的形态 |
 | D4 | 测试路线 | 先手写微型断言框架，阶段末期可选引入 doctest | 先懂原理，再上工程工具 |
 | D5 | 调试 | VSCode 为唯一主界面（Windows 用 cppvsdbg，WSL 用 Remote-WSL + gdb）；VS2019 作重型备胎 | 一套键位心智，双端通吃 |
 | D6 | 换行/编码 | 仓库统一 LF + UTF-8（.gitattributes + .editorconfig 把关） | 跨平台双端构建的卫生前提 |
@@ -45,8 +45,13 @@
 | D10 | 代码风格 | clang-format：Google 基线 + 4 空格 + 100 列 + 指针贴类型 + Stroustrup 大括号（函数体换行、控制语句同行、else/catch 另起） | 学员拍板；风格交工具执行，人只审阅 |
 | D11 | 头文件后缀 | 全库统一 `.hpp`（不用 `.h`） | 明确"C++ 专用头"信号；避免 version.hpp / string.h 混用；与平台 C 头天然区分 |
 | D12 | 编码策略 | 内部统一 UTF-8；库/测试字符串字面量用 ASCII，中文只进注释；应用文案用 `u8` + 边界转换（控制台 `SetConsoleOutputCP`、Qt `/utf-8`、Win32 资源文件） | 规避 MSVC C4819 与控制台乱码；库不产出人类文案 |
+| D23 | 阶段 C 路线 | 阶段 C = C1 测试环境/Catch2 学习 + C2 String 测试重构 + C3 远程仓库与 CI/CD；C1 2 课；C2 数据驱动 + 场景/白盒分层；增量双跑 | 先把测试基建做稳，再让 Vector 直接受益 |
+| D24 | 测试框架与依赖 | Catch2 v3.16.1 构建源码 vendored 到 `stl/third_party/catch2/`（保留 `CMake/`、`src/`、`extras/`，裁剪上游 `tests/`、`docs/`；不用 FetchContent/amalgamated）；`add_subdirectory` + `Catch2::Catch2WithMain` + `catch_discover_tests(PRE_TEST)`；保留 BSL-1.0 LICENSE 与 `VENDORED.md` | 双端离线可复现；许可证合规；CTest 按 `TEST_CASE` 粒度 |
+| D25 | 远程与 CI/CD | GitHub public + MIT；CI 覆盖 Linux/Windows/ASan；tag 触发 Release 源码包；C3 启动时再定仓库名/署名/版本 | 完成从本地到远程的工程闭环 |
 
-> **String 设计决策 D13–D22** 已移至 [string-design.md](string-design.md) 的 ADR 附录；本表只保留课程、工具链与工程约定 D1–D12，避免教学计划与设计文档两处维护。
+> **String 设计决策 D13–D22** 已移至 [string-design.md](string-design.md) 的 ADR 附录；本表保留课程、工具链与工程约定 D1–D12，以及阶段 C/D 路线 D23–D25，避免教学计划与设计文档两处维护。
+
+> **D4 更新（2026-12-10）**：手写 mini_test 阶段已完成；阶段 C 按 D23/D24 引入 Catch2 v3.16.1，不再采用 doctest 路线。D4 保留为历史决策。
 
 ## 4. 当前目录结构（第 1 课起，持续演进）
 
@@ -67,8 +72,9 @@ E:\Code\STL\                  ← 仓库根 = 课程容器
     ├── README.md           # 库门面（当前状态/构建/契约入口）
     ├── include\stl\        # 对外头文件（version.hpp、string.hpp …）
     ├── src\                # 私有实现（string.cpp）
+    ├── third_party\catch2\ # vendored Catch2 v3.16.1（构建源码，BSL-1.0）
     ├── examples\           # 库的消费者（每容器一个演示）
-    └── tests\              # 测谁就住谁家：测试 + 微型断言框架
+    └── tests\              # 测试（C1 起逐步迁移到 Catch2；C2 后不再使用 mini_test）
 ```
 
 ## 5. 课程路线图（内嵌进度）
@@ -101,9 +107,37 @@ E:\Code\STL\                  ← 仓库根 = 课程容器
 
 > **M8 交付物（2026-12-09）**：SSO、带长度/填充构造、字面量 `_s`、`erase`、`insert`（含自引用与长度感知原语）已完成；契约、实现取舍与 D13–D22 见 [string-design.md](string-design.md)。四套 preset + ASan 全绿；子阶段 4（总结、代码/测试结构复查、注释与文档收尾）已完成，M8 已勾选。
 
-### 阶段 C：展望（另行规划）
+### 阶段 C：测试工程化与 String 测试重构
 
-Vector（placement new、显式析构、reallocate 移动而非拷贝、异常安全）→ List / 简易 HashTable / allocator。
+> 2026-12-10 调整：原阶段 C 的 Vector 移至阶段 D；本阶段先完成 Catch2 测试基建、String 测试重构与远程/CI 闭环。
+
+| # | 主题 | 核心内容 | 完成 |
+|---|---|---|---|
+| C1-1 | 测试环境配置 | Catch2 v3.16.1 构建源码 vendored 到 `stl/third_party/catch2/`；CMake `add_subdirectory` + `Catch2::Catch2WithMain` + `catch_discover_tests(PRE_TEST)`；四套 preset 冒烟；保留 BSL-1.0 LICENSE 与 `VENDORED.md` | [ ] 进行中（2026-12-10：源码已落库，CMake 接入中） |
+| C1-2 | Catch2 学习 | 参考旧 `test_string.cpp`，学员手写 6–8 个代表性 `TEST_CASE`（`SECTION`/`REQUIRE`/`CHECK`/`CHECK_THROWS_AS`/`GENERATE`）；AI 只 review，不代写 | [ ] |
+| C2-0 | 重构准备 | 共享样本层 `string_samples.hpp`、`StringMaker`、字节 helper；构造 pilot；旧测试覆盖清单 | [ ] |
+| C2-1 | 构造/拷贝/移动/swap | 数据驱动契约测试 + 场景/白盒分层；新旧双跑 | [ ] |
+| C2-2 | 容量/SSO/push_back/pop_back | 同上 | [ ] |
+| C2-3 | 访问/append/compare/operator+/IO | 同上 | [ ] |
+| C2-4 | 迭代器/literals/erase/insert | 同上 | [ ] |
+| C2-5 | 收尾 | 删除 `mini_test`；测试契约并入 `docs/string-design.md` C10/C11/C13；`stl/README.md` 写测试指令与原则 | [ ] |
+| C3-1 | 远程仓库 | GitHub public + MIT；`LICENSE`/`THIRD_PARTY_NOTICES`；推送 main + `backup/manual-tests-baseline` 与 tag；分支保护 | [ ] |
+| C3-2 | CI/CD | GitHub Actions：Linux/Windows/ASan；tag 触发 Release 源码包 | [ ] |
+
+> **C1 分工（2026-12-10 定）**：环境配置由学员操作、AI 逐步引导；C1 测试代码全部由学员手写，AI 只 review。C2 分工在 C2 启动时再定。
+>
+> **迁移原则**：增量双跑；旧 `mini_test` 与新 Catch2 同时全绿后再删除旧框架；旧测试函数逐项有对应新测试，不允许静默丢覆盖。
+>
+> **Catch2 机制**：CTest 粒度为 `TEST_CASE`；`SECTION`/`GENERATE` 不单独成 CTest 条目；`catch_discover_tests` 用 `PRE_TEST`。
+>
+> **文档落点**：测试契约进 `docs/string-design.md` 的测试部分（C10 为主，C11/C13 链接）；全工程测试指令与原则进 `stl/README.md`。
+>
+> **C2 分批顺序为建议**，C2 启动时再定；C3 的仓库名/署名/Release 版本在 C3 启动时讨论。
+
+### 阶段 D：Vector 与后续容器
+
+- Vector（placement new、显式析构、reallocate 移动而非拷贝、异常安全）→ List / 简易 HashTable / allocator。
+- 测试应用：Catch2 `TEMPLATE_TEST_CASE` / fixture / 异常测试；CI 作为双端 + ASan 门禁。
 
 ## 6. 每课固定节奏（SOP）
 
