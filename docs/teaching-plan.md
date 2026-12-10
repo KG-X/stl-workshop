@@ -14,15 +14,15 @@
 
 ## 2. 环境基线（2026-10-27 双端验证通过）
 
-| 端 | 组件 | 版本 / 状态 |
-|---|---|---|
-| Windows | IDE | VSCode（主）+ Visual Studio Community 2019（备胎） |
-| Windows | 编译器 | MSVC v142，工具集 14.29.30133（完整 C++17；x64 支持 ASan） |
-| Windows | CMake | 4.3.2（`D:\cmake-4.3.2-windows-x86_64`），默认生成器 `Visual Studio 16 2019` |
-| Windows | Git | 2.33.1 |
-| WSL2 | 发行版 | Ubuntu 22.04 |
-| WSL2 | 编译/构建/调试 | g++ 11.4.0、gdb 12.1、GNU Make 4.3、ninja 1.10.1 |
-| WSL2 | CMake | 3.22.1（Ubuntu 22.04 apt 上限；本计划够用，见下） |
+| 端      | 组件           | 版本 / 状态                                                                  |
+| ------- | -------------- | ---------------------------------------------------------------------------- |
+| Windows | IDE            | VSCode（主）+ Visual Studio Community 2019（备胎）                           |
+| Windows | 编译器         | MSVC v142，工具集 14.29.30133（完整 C++17；x64 支持 ASan）                   |
+| Windows | CMake          | 4.3.2（`D:\cmake-4.3.2-windows-x86_64`），默认生成器 `Visual Studio 16 2019` |
+| Windows | Git            | 2.33.1                                                                       |
+| WSL2    | 发行版         | Ubuntu 22.04                                                                 |
+| WSL2    | 编译/构建/调试 | g++ 11.4.0、gdb 12.1、GNU Make 4.3、ninja 1.10.1                             |
+| WSL2    | CMake          | 3.22.1（Ubuntu 22.04 apt 上限；本计划够用，见下）                            |
 
 **说明**
 
@@ -31,23 +31,23 @@
 
 ## 3. 已定决策记录（ADR-lite）
 
-| # | 议题 | 结论 | 一句话理由 |
-|---|---|---|---|
-| D1 | 工具链 | Windows=MSVC（VS2019），Linux=WSL2 gcc；不引入 MSYS2 | 双生态恰好覆盖多配置/单配置两种构建范式，正是学习目标 |
-| D2 | C++ 标准 | C++17 起步 | 聚焦容器本质；M6 后视需要评估升 C++20 |
-| D3 | 目录布局 | `include/stl` + `src` + `tests` + `examples` + `third_party` + `docs`（Pitchfork 精神） | 公开/私有以 include 划界；生态与 AI 最熟悉的形态 |
-| D4 | 测试路线 | 先手写微型断言框架，阶段末期可选引入 doctest | 先懂原理，再上工程工具 |
-| D5 | 调试 | VSCode 为唯一主界面（Windows 用 cppvsdbg，WSL 用 Remote-WSL + gdb）；VS2019 作重型备胎 | 一套键位心智，双端通吃 |
-| D6 | 换行/编码 | 仓库统一 LF + UTF-8（.gitattributes + .editorconfig 把关） | 跨平台双端构建的卫生前提 |
-| D7 | 构建入口 | CMakePresets.json（version 3）：`win-msvc` / `linux-ninja` 双 preset | 两端同一命令：`cmake --preset <名>` |
-| D8 | 命名 | 文件/目录名用 ASCII，内容可中文 | 工具链与 AI 兼容性最佳（本文档即此规则首例） |
-| D9 | 仓库分层 | 仓库根 = 课程容器（git 治理 + docs）；`stl/` = 完整独立 CMake 工程（库与 tests/examples 同住） | 兑现"独立成活"承诺；贴近 fmt/spdlog 式库仓库形态 |
-| D10 | 代码风格 | clang-format：Google 基线 + 4 空格 + 100 列 + 指针贴类型 + Stroustrup 大括号（函数体换行、控制语句同行、else/catch 另起） | 学员拍板；风格交工具执行，人只审阅 |
-| D11 | 头文件后缀 | 全库统一 `.hpp`（不用 `.h`） | 明确"C++ 专用头"信号；避免 version.hpp / string.h 混用；与平台 C 头天然区分 |
-| D12 | 编码策略 | 内部统一 UTF-8；库/测试字符串字面量用 ASCII，中文只进注释；应用文案用 `u8` + 边界转换（控制台 `SetConsoleOutputCP`、Qt `/utf-8`、Win32 资源文件） | 规避 MSVC C4819 与控制台乱码；库不产出人类文案 |
-| D23 | 阶段 C 路线 | 阶段 C = C1 测试环境/Catch2 学习 + C2 String 测试重构 + C3 远程仓库与 CI/CD；C1 2 课；C2 数据驱动 + 场景/白盒分层；增量双跑 | 先把测试基建做稳，再让 Vector 直接受益 |
-| D24 | 测试框架与依赖 | Catch2 v3.16.1 构建源码 vendored 到 `stl/third_party/catch2/`（保留 `CMake/`、`src/`、`extras/`，裁剪上游 `tests/`、`docs/`；不用 FetchContent/amalgamated）；`add_subdirectory` + `Catch2::Catch2WithMain` + `catch_discover_tests(PRE_TEST)`；保留 BSL-1.0 LICENSE 与 `VENDORED.md` | 双端离线可复现；许可证合规；CTest 按 `TEST_CASE` 粒度 |
-| D25 | 远程与 CI/CD | GitHub public + MIT；CI 覆盖 Linux/Windows/ASan；tag 触发 Release 源码包；C3 启动时再定仓库名/署名/版本 | 完成从本地到远程的工程闭环 |
+| #   | 议题           | 结论                                                                                                                                                                                                                                                                                  | 一句话理由                                                                  |
+| --- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------- |
+| D1  | 工具链         | Windows=MSVC（VS2019），Linux=WSL2 gcc；不引入 MSYS2                                                                                                                                                                                                                                  | 双生态恰好覆盖多配置/单配置两种构建范式，正是学习目标                       |
+| D2  | C++ 标准       | C++17 起步                                                                                                                                                                                                                                                                            | 聚焦容器本质；M6 后视需要评估升 C++20                                       |
+| D3  | 目录布局       | `include/stl` + `src` + `tests` + `examples` + `third_party` + `docs`（Pitchfork 精神）                                                                                                                                                                                               | 公开/私有以 include 划界；生态与 AI 最熟悉的形态                            |
+| D4  | 测试路线       | 先手写微型断言框架，阶段末期可选引入 doctest                                                                                                                                                                                                                                          | 先懂原理，再上工程工具                                                      |
+| D5  | 调试           | VSCode 为唯一主界面（Windows 用 cppvsdbg，WSL 用 Remote-WSL + gdb）；VS2019 作重型备胎                                                                                                                                                                                                | 一套键位心智，双端通吃                                                      |
+| D6  | 换行/编码      | 仓库统一 LF + UTF-8（.gitattributes + .editorconfig 把关）                                                                                                                                                                                                                            | 跨平台双端构建的卫生前提                                                    |
+| D7  | 构建入口       | CMakePresets.json（version 3）：`win-msvc` / `linux-ninja` 双 preset                                                                                                                                                                                                                  | 两端同一命令：`cmake --preset <名>`                                         |
+| D8  | 命名           | 文件/目录名用 ASCII，内容可中文                                                                                                                                                                                                                                                       | 工具链与 AI 兼容性最佳（本文档即此规则首例）                                |
+| D9  | 仓库分层       | 仓库根 = 课程容器（git 治理 + docs）；`stl/` = 完整独立 CMake 工程（库与 tests/examples 同住）                                                                                                                                                                                        | 兑现"独立成活"承诺；贴近 fmt/spdlog 式库仓库形态                            |
+| D10 | 代码风格       | clang-format：Google 基线 + 4 空格 + 100 列 + 指针贴类型 + Stroustrup 大括号（函数体换行、控制语句同行、else/catch 另起）                                                                                                                                                             | 学员拍板；风格交工具执行，人只审阅                                          |
+| D11 | 头文件后缀     | 全库统一 `.hpp`（不用 `.h`）                                                                                                                                                                                                                                                          | 明确"C++ 专用头"信号；避免 version.hpp / string.h 混用；与平台 C 头天然区分 |
+| D12 | 编码策略       | 内部统一 UTF-8；库/测试字符串字面量用 ASCII，中文只进注释；应用文案用 `u8` + 边界转换（控制台 `SetConsoleOutputCP`、Qt `/utf-8`、Win32 资源文件）                                                                                                                                     | 规避 MSVC C4819 与控制台乱码；库不产出人类文案                              |
+| D23 | 阶段 C 路线    | 阶段 C = C1 测试环境/Catch2 学习 + C2 String 测试重构 + C3 远程仓库与 CI/CD；C1 2 课；C2 数据驱动 + 场景/白盒分层；增量双跑                                                                                                                                                           | 先把测试基建做稳，再让 Vector 直接受益                                      |
+| D24 | 测试框架与依赖 | Catch2 v3.16.1 构建源码 vendored 到 `stl/third_party/catch2/`（保留 `CMake/`、`src/`、`extras/`，裁剪上游 `tests/`、`docs/`；不用 FetchContent/amalgamated）；`add_subdirectory` + `Catch2::Catch2WithMain` + `catch_discover_tests(PRE_TEST)`；保留 BSL-1.0 LICENSE 与 `VENDORED.md` | 双端离线可复现；许可证合规；CTest 按 `TEST_CASE` 粒度                       |
+| D25 | 远程与 CI/CD   | GitHub public + MIT；CI 覆盖 Linux/Windows/ASan；tag 触发 Release 源码包；C3 启动时再定仓库名/署名/版本                                                                                                                                                                               | 完成从本地到远程的工程闭环                                                  |
 
 > **String 设计决策 D13–D22** 已移至 [string-design.md](string-design.md) 的 ADR 附录；本表保留课程、工具链与工程约定 D1–D12，以及阶段 C/D 路线 D23–D25，避免教学计划与设计文档两处维护。
 
@@ -90,16 +90,16 @@ E:\Code\STL\                  ← 仓库根 = 课程容器
 
 ### 阶段 B：实现 String（M1 → M8，每里程碑走 §6 SOP）
 
-| # | 主题 | 核心概念 | 完成 |
-|---|---|---|---|
-| M1 | 数据成员与生命周期 | char* + size + capacity、类不变量、构造/析构、RAII | [x] 2026-10-29 |
-| M2 | 拷贝语义 | 深拷贝、自赋值安全、强异常保证（容量策略感知的赋值；因容量策略弃用 copy-and-swap）；ASan 亲见浅拷贝 double-free | [x] 2026-11-14 |
-| M3 | 移动语义 | 移动构造/赋值、noexcept、被移后状态（空串，capacity 不保证）、std::move 真相 | [x] 2026-11-20 |
-| M4 | 容量管理 | reserve、2 倍扩容、均摊 O(1)、shrink_to_fit、push_back(char) 增长入口、容量上限溢出防护 | [x] 2026-11-23 |
-| M5 | 访问与修改 | operator[] vs at()、append / +=、自引用别名、内嵌 '\0' 语义、强异常保证 | [x] 2026-12-01 |
-| M6 | 运算符与 I/O | compare、六个非成员关系运算符、按值 operator+、非成员 << / >>（无 friend、无 width/fill、输入强目标保证） | [x] 2026-12-02 |
-| M7 | 迭代器 | raw pointer iterator/const_iterator、begin/end/cbegin/cend、rbegin/rend、data/front/back、pop_back、range-for/算法、失效规则 | [x] 2026-12-03 |
-| M8 | 进阶（选） | SSO、异常安全等级、与 std::string 全面对照；带长度构造、内嵌 `'\0'`、`operator""_s`、erase/insert | [x] 2026-12-09 |
+| #   | 主题               | 核心概念                                                                                                                     | 完成           |
+| --- | ------------------ | ---------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| M1  | 数据成员与生命周期 | char* + size + capacity、类不变量、构造/析构、RAII                                                                           | [x] 2026-10-29 |
+| M2  | 拷贝语义           | 深拷贝、自赋值安全、强异常保证（容量策略感知的赋值；因容量策略弃用 copy-and-swap）；ASan 亲见浅拷贝 double-free              | [x] 2026-11-14 |
+| M3  | 移动语义           | 移动构造/赋值、noexcept、被移后状态（空串，capacity 不保证）、std::move 真相                                                 | [x] 2026-11-20 |
+| M4  | 容量管理           | reserve、2 倍扩容、均摊 O(1)、shrink_to_fit、push_back(char) 增长入口、容量上限溢出防护                                      | [x] 2026-11-23 |
+| M5  | 访问与修改         | operator[] vs at()、append / +=、自引用别名、内嵌 '\0' 语义、强异常保证                                                      | [x] 2026-12-01 |
+| M6  | 运算符与 I/O       | compare、六个非成员关系运算符、按值 operator+、非成员 << / >>（无 friend、无 width/fill、输入强目标保证）                    | [x] 2026-12-02 |
+| M7  | 迭代器             | raw pointer iterator/const_iterator、begin/end/cbegin/cend、rbegin/rend、data/front/back、pop_back、range-for/算法、失效规则 | [x] 2026-12-03 |
+| M8  | 进阶（选）         | SSO、异常安全等级、与 std::string 全面对照；带长度构造、内嵌 `'\0'`、`operator""_s`、erase/insert                            | [x] 2026-12-09 |
 
 > **M7 契约（2026-12-03 记）**：`iterator = char*`，`const_iterator = const char*`；`end == data() + size()`，不含结尾 `'\0'`；`rbegin/rend` 使用 `std::reverse_iterator`；`front/back/pop_back` 的前置条件是 `!empty()`，`data()` 空串仍有效；任何改变 size/capacity 的操作使迭代器/指针/引用失效。
 
@@ -111,18 +111,18 @@ E:\Code\STL\                  ← 仓库根 = 课程容器
 
 > 2026-12-10 调整：原阶段 C 的 Vector 移至阶段 D；本阶段先完成 Catch2 测试基建、String 测试重构与远程/CI 闭环。
 
-| # | 主题 | 核心内容 | 完成 |
-|---|---|---|---|
-| C1-1 | 测试环境配置 | Catch2 v3.16.1 构建源码 vendored 到 `stl/third_party/catch2/`；CMake `add_subdirectory` + `Catch2::Catch2WithMain` + `catch_discover_tests(PRE_TEST)`；四套 preset 冒烟；保留 BSL-1.0 LICENSE 与 `VENDORED.md` | [ ] 进行中（2026-12-10：源码已落库，CMake 接入中） |
-| C1-2 | Catch2 学习 | 参考旧 `test_string.cpp`，学员手写 6–8 个代表性 `TEST_CASE`（`SECTION`/`REQUIRE`/`CHECK`/`CHECK_THROWS_AS`/`GENERATE`）；AI 只 review，不代写 | [ ] |
-| C2-0 | 重构准备 | 共享样本层 `string_samples.hpp`、`StringMaker`、字节 helper；构造 pilot；旧测试覆盖清单 | [ ] |
-| C2-1 | 构造/拷贝/移动/swap | 数据驱动契约测试 + 场景/白盒分层；新旧双跑 | [ ] |
-| C2-2 | 容量/SSO/push_back/pop_back | 同上 | [ ] |
-| C2-3 | 访问/append/compare/operator+/IO | 同上 | [ ] |
-| C2-4 | 迭代器/literals/erase/insert | 同上 | [ ] |
-| C2-5 | 收尾 | 删除 `mini_test`；测试契约并入 `docs/string-design.md` C10/C11/C13；`stl/README.md` 写测试指令与原则 | [ ] |
-| C3-1 | 远程仓库 | GitHub public + MIT；`LICENSE`/`THIRD_PARTY_NOTICES`；推送 main + `backup/manual-tests-baseline` 与 tag；分支保护 | [ ] |
-| C3-2 | CI/CD | GitHub Actions：Linux/Windows/ASan；tag 触发 Release 源码包 | [ ] |
+| #    | 主题                             | 核心内容                                                                                                                                                                                                       | 完成           |
+| ---- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
+| C1-1 | 测试环境配置                     | Catch2 v3.16.1 构建源码 vendored 到 `stl/third_party/catch2/`；CMake `add_subdirectory` + `Catch2::Catch2WithMain` + `catch_discover_tests(PRE_TEST)`；四套 preset 冒烟；保留 BSL-1.0 LICENSE 与 `VENDORED.md` | [x] 2026-12-10 |
+| C1-2 | Catch2 学习                      | 参考旧 `test_string.cpp`，学员手写 6–8 个代表性 `TEST_CASE`（`SECTION`/`REQUIRE`/`CHECK`/`CHECK_THROWS_AS`/`GENERATE`）；AI 只 review，不代写                                                                  | [ ]            |
+| C2-0 | 重构准备                         | 共享样本层 `string_samples.hpp`、`StringMaker`、字节 helper；构造 pilot；旧测试覆盖清单                                                                                                                        | [ ]            |
+| C2-1 | 构造/拷贝/移动/swap              | 数据驱动契约测试 + 场景/白盒分层；新旧双跑                                                                                                                                                                     | [ ]            |
+| C2-2 | 容量/SSO/push_back/pop_back      | 同上                                                                                                                                                                                                           | [ ]            |
+| C2-3 | 访问/append/compare/operator+/IO | 同上                                                                                                                                                                                                           | [ ]            |
+| C2-4 | 迭代器/literals/erase/insert     | 同上                                                                                                                                                                                                           | [ ]            |
+| C2-5 | 收尾                             | 删除 `mini_test`；测试契约并入 `docs/string-design.md` C10/C11/C13；`stl/README.md` 写测试指令与原则                                                                                                           | [ ]            |
+| C3-1 | 远程仓库                         | GitHub public + MIT；`LICENSE`/`THIRD_PARTY_NOTICES`；推送 main + `backup/manual-tests-baseline` 与 tag；分支保护                                                                                              | [ ]            |
+| C3-2 | CI/CD                            | GitHub Actions：Linux/Windows/ASan；tag 触发 Release 源码包                                                                                                                                                    | [ ]            |
 
 > **C1 分工（2026-12-10 定）**：环境配置由学员操作、AI 逐步引导；C1 测试代码全部由学员手写，AI 只 review。C2 分工在 C2 启动时再定。
 >

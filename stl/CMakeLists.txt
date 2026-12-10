@@ -40,11 +40,38 @@ enable_testing()
 add_library(stl STATIC src/string.cpp)
 target_include_directories(stl PUBLIC include)
 
+# ---- 测试框架：Catch2 ----
+set(CATCH_INSTALL_DOCS OFF CACHE BOOL "" FORCE)
+set(CATCH_INSTALL_EXTRAS OFF CACHE BOOL "" FORCE)
+set(CATCH_BUILD_TESTING OFF CACHE BOOL "" FORCE)
+set(CATCH_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(CATCH_BUILD_EXTRA_TESTS OFF CACHE BOOL "" FORCE)
+
+add_subdirectory(third_party/catch2)
+
+# 屏蔽 Catch2 编译警告
+foreach(catch2_target Catch2 Catch2WithMain)
+    if(TARGET ${catch2_target})
+        target_compile_options(${catch2_target} PRIVATE
+            $<$<CXX_COMPILER_ID:MSVC>:/W0>
+            $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-w>)
+    endif()
+endforeach()
+
+# C1 学习用例：先放一个 smoke test，C1-2 继续扩展
+add_executable(test_catch2_learning tests/test_catch2_learning.cpp)
+target_link_libraries(test_catch2_learning PRIVATE stl Catch2::Catch2WithMain)
+
+list(APPEND CMAKE_MODULE_PATH
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/catch2/extras")
+include(Catch)
+catch_discover_tests(test_catch2_learning DISCOVERY_MODE PRE_TEST)
+
+
 # 测试 String
 add_executable(test_string tests/test_string.cpp)
 target_link_libraries(test_string PRIVATE stl)
 add_test(NAME string COMMAND test_string)
-
 
 # 示例程序（库的"消费者"）
 add_executable(hello examples/hello.cpp)
