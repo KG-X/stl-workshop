@@ -71,8 +71,9 @@ ctest --preset linux-asan
 ## 5. 测试纪律
 
 - 每个里程碑必须先有测试再算完成；`ctest` 为唯一验收入口。
-- 测试不依赖 `<cassert>`（Release 的 `NDEBUG` 会将其静默移除）；使用自建断言框架（M1 引入）。
-- 测试文件命名 `tests/test_*.cpp`。
+- 测试不依赖 `<cassert>`（Release 的 `NDEBUG` 会将其静默移除）；使用 vendored Catch2 v3，测试命令与原则见 `stl/README.md`。
+- 契约测试与白盒测试用 tag 区分：`[contract]` 验证公开行为，`[white-box]` 验证当前实现策略（SSO、capacity、指针稳定性）。
+- 测试文件命名 `tests/test_*.cpp`，共享样本/诊断代码放 `tests/support/`。
 
 ## 6. 提交规范
 
