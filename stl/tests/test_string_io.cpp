@@ -162,7 +162,8 @@ TEST_CASE("String input: failure paths preserve target", "[string][io][contract]
     }
 }
 
-TEST_CASE("String input: embedded null is a normal character", "[string][io][embedded-null]")
+TEST_CASE("String input: embedded null is a normal character",
+          "[string][io][contract][embedded-null]")
 {
     const std::string raw("a\0b", 3);
     std::istringstream is(raw);

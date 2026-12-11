@@ -282,7 +282,8 @@ TEST_CASE("String insert: offsets and empty values", "[string][insert][contract]
     }
 }
 
-TEST_CASE("String insert: embedded null overload semantics", "[string][insert][embedded-null]")
+TEST_CASE("String insert: embedded null overload semantics",
+          "[string][insert][contract][embedded-null]")
 {
     const char raw[] = {'a', '\0', 'b'};
     stl::String src(raw, sizeof(raw));

@@ -81,7 +81,8 @@ TEST_CASE("String append: empty append is a no-op", "[string][append][contract]"
     stl_test::check_string_bytes(s, "abc");
 }
 
-TEST_CASE("String append: embedded null semantics", "[string][append][embedded-null]")
+TEST_CASE("String append: embedded null semantics",
+          "[string][append][contract][embedded-null]")
 {
     stl::String s1("a");
     s1.push_back('\0');
