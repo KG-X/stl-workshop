@@ -1,6 +1,6 @@
 # stl::String 设计文档
 
-> **版本** v1.1 · 2026-12-11
+> **最后更新** 2026-12-11
 > **范围**：`stl::String` 的公共契约、数据模型、实现取舍、测试与事故记录。
 > **权威性**：公共 API 契约以 `stl/include/stl/string.hpp` 为准；本文解释“为什么这样设计”，并保存 D13–D22 决策。
 > **配套**：通用工程原则见 [engineering-notes.md](engineering-notes.md)；课程进度见 [teaching-plan.md](teaching-plan.md)。
@@ -201,7 +201,7 @@ append 需要扩容时：
 |---|---|---|
 | 契约 | `[contract]` | 用户可依赖的公开行为；不依赖指针身份、是否原地复用等实现策略 |
 | 白盒 | `[white-box]`（常配 `[sso]` / `[capacity]`） | 当前实现策略：SSO 边界、capacity 策略、指针易主/稳定性 |
-| 场景 | `[self-ref]` / `[embedded-null]` / `[exception]` / `[io]` | 自引用、内嵌 `'\0'`、失败路径、流状态等横切场景 |
+| 场景 | `[self-ref]` / `[embedded-null]` / `[exception]` / `[c-string]` | 自引用、内嵌 `'\0'`、失败路径、C 串语义等横切场景 |
 
 样本层在 `stl/tests/support/string_samples.hpp`：样本只描述内容形态（空、短、长、内嵌 `'\0'`、全零），**SSO 边界不进通用样本**；白盒测试本地构造 `N-1/N/N+1/N+2`。
 
@@ -232,12 +232,12 @@ CTest 用 `catch_discover_tests(... ADD_TAGS_AS_LABELS)` 把 tag 映射为 label
 
 - 构造：默认（SSO，`capacity()==N`）、空串、短串、长串、任意 C 字符串（`nullptr` 是前置条件违反，不测）；SSO 边界 `N-1/N/N+1/N+2` 的构造/copy/move；
 - 带长度/填充构造：`String(s,n)` 的 `n==0`（`s` 非空；`nullptr` 是前置违反，不测）、截断、`n==strlen`、源不以 `'\0'` 结尾、n 含源结尾 `'\0'`、内嵌/全 `'\0'`、`N-1/N/N+1/N+2`、长串；`String(n,ch)` 的 `n==0`、边界、逐字节、全 `'\0'`、拷贝构造；构造后同时断言 `size()`、`c_str()[size_]`、`memcmp`，填充构造尤其防“只填充没设 `size_`”；
-- 字面量 / erase / insert：`_s` 的类型/空串/内嵌 `'\0'`/长字面量/与 std `s` 共存；erase 索引+迭代器、`count=0/1/剩余/npos`、`pos==size`、`out_of_range`、内嵌 `'\0'`、capacity/指针不变、结尾符；insert 的 String/C 串/指针+count/迭代器字符、`count=0`、SSO→heap、`reserve` 原地、自引用前缀/跨点/尾部/整串、C 串 `strlen` 与 String `size()` 的内嵌 `'\0'` 差异、`out_of_range`/`length_error`、失败不变；不要写 `erase(0)`、`erase(0,0)`、`insert(0,'x')`、`insert(0,0,'x')`；
+- 字面量 / erase / insert：`_s` 的类型/空串/内嵌 `'\0'`/长字面量/与 std `s` 共存；erase 索引+迭代器、`count=0/1/剩余/npos`、`pos==size`、`out_of_range`、内嵌 `'\0'`、capacity 不变（指针稳定性由白盒测试覆盖）、结尾符；insert 的 String/C 串/指针+count/迭代器字符、`count=0`、SSO→heap、`reserve` 原地、自引用前缀/跨点/尾部/整串、C 串 `strlen` 与 String `size()` 的内嵌 `'\0'` 差异、`out_of_range`/`length_error`、失败不变；不要写 `erase(0)`、`erase(0,0)`、`insert(0,'x')`、`insert(0,0,'x')`；
 - 拷贝：深拷贝、容量策略（本地/本地、堆/堆、短→长、长→短）、短内容堆串（`reserve` 后 size 仍小）的拷贝构造/赋值、自赋值、链式、空串；C 字符串指向自身缓冲的赋值；
 - 移动：源 local/heap、短内容堆串、堆→堆、源为空、源可复用、自移动 no-op、链式移动、`std::vector<String>` 扩容；移动后源 `capacity()==N` 是实现值，不是契约；
 - 容量：默认 `capacity()==N`；`reserve(n<=N)` no-op；`reserve(N+1)` 精确分配；`shrink_to_fit` 短串→N、长串→size、二次 no-op；`reserve(SIZE_MAX)` 抛 `length_error` 且对象不变；`push_back`/`append` 从 N→N+1 的 SSO/堆边界；
 - 访问：`operator[]` / `at` 的 const/非 const 返回类型（`static_assert`）、读写、`pos == size_` 读 `'\0'`、`at` 越界抛 `out_of_range` 且对象不变；
-- 追加：`append` / `operator+=` 的 `const char*` 与 `String` 重载、空串 no-op（指针不变）、返回 `*this`、链式、`reserve` 后不扩容、自引用（`s.append(s)`、`s += s`、`s.append(s.c_str())`、`s.append(s.c_str()+k)`）、扩容/不扩容两条路径；SSO 下源可能指向 local 或 heap；
+- 追加：`append` / `operator+=` 的 `const char*` 与 `String` 重载、空串 no-op（size/content 不变；指针稳定性由白盒测试覆盖）、返回 `*this`、链式、`reserve` 后不扩容、自引用（`s.append(s)`、`s += s`、`s.append(s.c_str())`、`s.append(s.c_str()+k)`）、扩容/不扩容两条路径；SSO 下源可能指向 local 或 heap；
 - 内嵌 `'\0'`：`append(String)` 按 `size_` 保留全部字节，`append(const char*)` 按 C 串语义截断；断言用 `size()` + `memcmp`，不用 `strcmp`/`strlen`；
 - 属性：`size() <= capacity()`、`c_str()[size_] == '\0'`；`strlen(c_str()) == size()` 仅对无内嵌 `'\0'` 的内容成立；移动构造/赋值的 `noexcept` 用 `static_assert` 钉住；
 - 失败路径：`at` 越界可测；`append` 的 `length_error` 与 `push_back` 的 `kMaxCapacity` 上限分支在 64 位不可正常构造，记录为代码审查/一次性实验缺口；

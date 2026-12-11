@@ -7,7 +7,8 @@
 
 ## 当前状态
 
-- 版本 **0.1.0**；`stl` 为 **STATIC** 库（`src/string.cpp`）
+- 版本由 CMake `project(stl VERSION ...)` 唯一决定；公开头文件 `version.hpp` 在构建目录生成
+- `stl` 为 **STATIC** 库（`src/string.cpp`）
 - 已实现 `String`（M1–M8）：构造/拷贝/移动、容量管理、访问/追加、比较/I/O、迭代器、SSO、带长度/填充构造、`erase`/`insert`、`_s` 字面量
 - String 测试已迁移到 Catch2 v3.16.1（vendored 在 `third_party/catch2/`），旧的 `mini_test` 与旧测试文件已删除
 - 下一步：C3 远程仓库 + CI/CD，之后进入 Vector 阶段
@@ -92,7 +93,7 @@ Catch2 默认随机顺序运行测试；测试必须相互独立，不能依赖�
 
 - `[contract]`：用户可依赖的公开行为；不依赖指针身份、是否原地复用等实现策略。
 - `[white-box]`：当前实现策略，常配 `[sso]` / `[capacity]`；实现策略变化时允许改写。
-- `[self-ref]` / `[embedded-null]` / `[exception]` / `[io]`：横切场景标签。
+- `[self-ref]` / `[embedded-null]` / `[exception]` / `[c-string]`：横切场景标签。
 - 样本层在 `tests/support/string_samples.hpp`：只描述内容形态；SSO 边界不进通用样本。
 - 内嵌 `'\0'` 的内容断言用 `size()` + 字节比较，不用 `strcmp` / `strlen`。
 - 测试文件按关注点拆分：`test_string_<feature>.cpp`；共享诊断/样本放 `tests/support/`。

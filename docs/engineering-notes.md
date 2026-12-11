@@ -1,6 +1,6 @@
 # 通用工程笔记
 
-> **版本** v2.0 · 2026-12-09
+> **最后更新** 2026-12-09
 > **范围**：可复用的工程原则、工具链实践、测试/提交流程与检查清单。
 > **不包含** String/Vector 的具体设计；容器设计见 [string-design.md](string-design.md) 等设计文档。
 > **配套**：[AGENTS.md](../AGENTS.md)（协作与验收入口）、[teaching-plan.md](teaching-plan.md)（课程与进度）、[string-design.md](string-design.md)（String 契约与 D13–D22）。

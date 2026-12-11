@@ -1,6 +1,6 @@
 # STL 容器工坊 · 教学计划
 
-> **版本** v1.16 · 2026-12-11 更新
+> **最后更新** 2026-12-11
 > **性质**：活文档——随课程推进持续勾选进度、追加决策记录。
 > **读者**：学员本人 + 辅助 AI。本文由 `README.md` 与 `AGENTS.md` 引用。
 > **配套**：String 设计与 D13–D22 决策见 [string-design.md](string-design.md)；通用工程原则见 [engineering-notes.md](engineering-notes.md)。
@@ -48,8 +48,9 @@
 | D23 | 阶段 C 路线    | 阶段 C = C1 测试环境/Catch2 学习 + C2 String 测试重构 + C3 远程仓库与 CI/CD；C1 2 课；C2 数据驱动 + 场景/白盒分层；增量双跑                                                                                                                                                           | 先把测试基建做稳，再让 Vector 直接受益                                      |
 | D24 | 测试框架与依赖 | Catch2 v3.16.1 构建源码 vendored 到 `stl/third_party/catch2/`（保留 `CMake/`、`src/`、`extras/`，裁剪上游 `tests/`、`docs/`；不用 FetchContent/amalgamated）；`add_subdirectory` + `Catch2::Catch2WithMain` + `catch_discover_tests(PRE_TEST)`；保留 BSL-1.0 LICENSE 与 `VENDORED.md` | 双端离线可复现；许可证合规；CTest 按 `TEST_CASE` 粒度                       |
 | D25 | 远程与 CI/CD   | GitHub public + MIT；CI 覆盖 Linux/Windows/ASan；tag 触发 Release 源码包；C3 启动时再定仓库名/署名/版本                                                                                                                                                                               | 完成从本地到远程的工程闭环                                                  |
+| D26 | 库版本策略     | CMake `project(stl VERSION ...)` 唯一来源；`configure_file` 生成 `version.hpp`；文档只保留最后更新日期；发布 tag `vX.Y.Z`，`0.x` 允许 minor 破坏性变更                                                                                                                               | 消除多处手写版本；C3 打包/CI 直接消费 CMake 版本                            |
 
-> **String 设计决策 D13–D22** 已移至 [string-design.md](string-design.md) 的 ADR 附录；本表保留课程、工具链与工程约定 D1–D12，以及阶段 C/D 路线 D23–D25，避免教学计划与设计文档两处维护。
+> **String 设计决策 D13–D22** 已移至 [string-design.md](string-design.md) 的 ADR 附录；本表保留课程、工具链与工程约定 D1–D12，以及阶段 C/D 路线 D23–D26，避免教学计划与设计文档两处维护。
 
 > **D4 更新（2026-12-10）**：手写 mini_test 阶段已完成；阶段 C 按 D23/D24 引入 Catch2 v3.16.1，不再采用 doctest 路线。D4 保留为历史决策。
 
@@ -70,7 +71,7 @@ E:\Code\STL\                  ← 仓库根 = 课程容器
     ├── CMakeLists.txt      # 唯一构建脚本：project(stl) + 库 + tests + examples
     ├── CMakePresets.json   # 双端统一入口
     ├── README.md           # 库门面（当前状态/构建/契约入口）
-    ├── include\stl\        # 对外头文件（version.hpp、string.hpp …）
+    ├── include\stl\        # 对外头文件（version.hpp.in、string.hpp …）
     ├── src\                # 私有实现（string.cpp）
     ├── third_party\catch2\ # vendored Catch2 v3.16.1（构建源码，BSL-1.0）
     ├── examples\           # 库的消费者（每容器一个演示）
