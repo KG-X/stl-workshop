@@ -7,6 +7,14 @@ project(stl
     DESCRIPTION "手写 STL 风格容器的学习工程"
     LANGUAGES   CXX)
 
+# 库版本由 project(VERSION) 唯一决定，生成公开头文件
+set(STL_GENERATED_INCLUDE_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated/include")
+file(MAKE_DIRECTORY "${STL_GENERATED_INCLUDE_DIR}/stl")
+configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/include/stl/version.hpp.in"
+    "${STL_GENERATED_INCLUDE_DIR}/stl/version.hpp"
+    @ONLY)
+
 # 语言标准：C++17，且禁止编译器扩展
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -38,7 +46,9 @@ enable_testing()
 
 # STL 学习库
 add_library(stl STATIC src/string.cpp)
-target_include_directories(stl PUBLIC include)
+target_include_directories(stl PUBLIC
+    $<BUILD_INTERFACE:${STL_GENERATED_INCLUDE_DIR}>
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 
 # ---- 测试框架：Catch2 ----
 set(CATCH_INSTALL_DOCS OFF CACHE BOOL "" FORCE)
@@ -87,12 +97,6 @@ catch_discover_tests(test_string
 # 示例程序（库的"消费者"）
 add_executable(hello examples/hello.cpp)
 target_link_libraries(hello PRIVATE stl)
-
-# 最简测试：M1 引入微型断言框架前的过渡形态
-add_executable(test_version tests/test_version.cpp)
-target_link_libraries(test_version PRIVATE stl)
-add_test(NAME version COMMAND test_version)
-
 
 # 第 2 课调试训练靶场（故意埋了 bug 的练习程序）
 add_executable(debug_demo examples/debug_demo.cpp)

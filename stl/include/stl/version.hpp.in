@@ -1,0 +1,10 @@
+#pragma once
+
+// 由 CMake 根据 project(stl VERSION ...) 生成，不要手动编辑。
+namespace stl {
+
+inline constexpr int version_major = @PROJECT_VERSION_MAJOR@;
+inline constexpr int version_minor = @PROJECT_VERSION_MINOR@;
+inline constexpr int version_patch = @PROJECT_VERSION_PATCH@;
+
+}  // namespace stl
