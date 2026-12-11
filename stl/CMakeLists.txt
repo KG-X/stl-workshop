@@ -58,19 +58,12 @@ foreach(catch2_target Catch2 Catch2WithMain)
     endif()
 endforeach()
 
-# C1 学习用例：先放一个 smoke test，C1-2 继续扩展
-add_executable(test_catch2_learning tests/test_catch2_learning.cpp)
-target_link_libraries(test_catch2_learning PRIVATE stl Catch2::Catch2WithMain)
-
 list(APPEND CMAKE_MODULE_PATH
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/catch2/extras")
 include(Catch)
-catch_discover_tests(test_catch2_learning
-    DISCOVERY_MODE PRE_TEST
-    ADD_TAGS_AS_LABELS)
 
-# C2：String 契约测试（与旧 mini_test 测试双跑）
-add_executable(test_string_catch2
+# String 测试（Catch2）
+add_executable(test_string
     tests/test_string_construction.cpp
     tests/test_string_copy_move.cpp
     tests/test_string_capacity.cpp
@@ -80,22 +73,16 @@ add_executable(test_string_catch2
     tests/test_string_io.cpp
     tests/test_string_iterator.cpp
     tests/test_string_erase_insert.cpp)
-target_link_libraries(test_string_catch2 PRIVATE stl Catch2::Catch2WithMain)
-target_include_directories(test_string_catch2 PRIVATE
+target_link_libraries(test_string PRIVATE stl Catch2::Catch2WithMain)
+target_include_directories(test_string PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/tests")
 if(MSVC)
-    target_compile_options(test_string_catch2 PRIVATE /MP)
+    target_compile_options(test_string PRIVATE /MP)
 endif()
 
-catch_discover_tests(test_string_catch2
+catch_discover_tests(test_string
     DISCOVERY_MODE PRE_TEST
     ADD_TAGS_AS_LABELS)
-
-
-# 测试 String
-add_executable(test_string tests/test_string.cpp)
-target_link_libraries(test_string PRIVATE stl)
-add_test(NAME string COMMAND test_string)
 
 # 示例程序（库的"消费者"）
 add_executable(hello examples/hello.cpp)

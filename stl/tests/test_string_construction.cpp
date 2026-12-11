@@ -1,5 +1,5 @@
 // tests/test_string_construction.cpp
-// C2-0：String 构造契约测试（Catch2 数据驱动 pilot，与旧 mini_test 测试双跑）
+// C2-0：String 构造契约测试（Catch2 数据驱动构造测试）
 #include <cstddef>
 #include <cstring>
 #include <string>
