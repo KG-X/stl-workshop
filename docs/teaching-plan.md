@@ -1,6 +1,6 @@
 # STL 容器工坊 · 教学计划
 
-> **版本** v1.11 · 2026-12-10 更新
+> **版本** v1.12 · 2026-12-11 更新
 > **性质**：活文档——随课程推进持续勾选进度、追加决策记录。
 > **读者**：学员本人 + 辅助 AI。本文由 `README.md` 与 `AGENTS.md` 引用。
 > **配套**：String 设计与 D13–D22 决策见 [string-design.md](string-design.md)；通用工程原则见 [engineering-notes.md](engineering-notes.md)。
@@ -114,7 +114,7 @@ E:\Code\STL\                  ← 仓库根 = 课程容器
 | #    | 主题                             | 核心内容                                                                                                                                                                                                       | 完成           |
 | ---- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
 | C1-1 | 测试环境配置                     | Catch2 v3.16.1 构建源码 vendored 到 `stl/third_party/catch2/`；CMake `add_subdirectory` + `Catch2::Catch2WithMain` + `catch_discover_tests(PRE_TEST)`；四套 preset 冒烟；保留 BSL-1.0 LICENSE 与 `VENDORED.md` | [x] 2026-12-10 |
-| C1-2 | Catch2 学习                      | 参考旧 `test_string.cpp`，学员手写 6–8 个代表性 `TEST_CASE`（`SECTION`/`REQUIRE`/`CHECK`/`CHECK_THROWS_AS`/`GENERATE`）；AI 只 review，不代写                                                                  | [ ]            |
+| C1-2 | Catch2 学习                      | 参考旧 `test_string.cpp`，学员手写 6–8 个代表性 `TEST_CASE`（`SECTION`/`REQUIRE`/`CHECK`/`CHECK_THROWS_AS`/`GENERATE`）；AI 只 review，不代写                                                                  | [x] 2026-12-11 |
 | C2-0 | 重构准备                         | 共享样本层 `string_samples.hpp`、`StringMaker`、字节 helper；构造 pilot；旧测试覆盖清单                                                                                                                        | [ ]            |
 | C2-1 | 构造/拷贝/移动/swap              | 数据驱动契约测试 + 场景/白盒分层；新旧双跑                                                                                                                                                                     | [ ]            |
 | C2-2 | 容量/SSO/push_back/pop_back      | 同上                                                                                                                                                                                                           | [ ]            |
