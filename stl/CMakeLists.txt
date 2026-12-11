@@ -69,6 +69,16 @@ catch_discover_tests(test_catch2_learning
     DISCOVERY_MODE PRE_TEST
     ADD_TAGS_AS_LABELS)
 
+# C2：String 契约测试（与旧 mini_test 测试双跑）
+add_executable(test_string_catch2 tests/test_string_construction.cpp)
+target_link_libraries(test_string_catch2 PRIVATE stl Catch2::Catch2WithMain)
+target_include_directories(test_string_catch2 PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+
+catch_discover_tests(test_string_catch2
+    DISCOVERY_MODE PRE_TEST
+    ADD_TAGS_AS_LABELS)
+
 
 # 测试 String
 add_executable(test_string tests/test_string.cpp)
