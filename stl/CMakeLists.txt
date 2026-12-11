@@ -65,7 +65,9 @@ target_link_libraries(test_catch2_learning PRIVATE stl Catch2::Catch2WithMain)
 list(APPEND CMAKE_MODULE_PATH
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party/catch2/extras")
 include(Catch)
-catch_discover_tests(test_catch2_learning DISCOVERY_MODE PRE_TEST)
+catch_discover_tests(test_catch2_learning
+    DISCOVERY_MODE PRE_TEST
+    ADD_TAGS_AS_LABELS)
 
 
 # 测试 String
