@@ -26,8 +26,9 @@ struct StringSample {
     const char* label;
 };
 
-// 从字符串字面量/字符数组推导长度：N 含结尾 '\0'，样本长度是 N - 1。
-// 只接受数组引用，避免把 const char* 的指针大小误当成字符串长度。
+// 从以 '\0' 结尾的字符串字面量/字符数组推导长度：N 含结尾 '\0'，样本长度是 N - 1。
+// 只接受数组引用，避免把 const char* 的指针大小误当成字符串长度；
+// 非 '\0' 结尾的数组请直接构造 StringSample 并显式给出 size。
 template <std::size_t N>
 constexpr StringSample sample_literal(const char (&s)[N], const char* label) noexcept
 {
@@ -58,9 +59,25 @@ inline constexpr StringSample kSamples[] = {
 
 // -----------------------------------------------------------------------------
 
+inline std::size_t local_capacity()
+{
+    static const std::size_t value = stl::String{}.capacity();
+    return value;
+}
+
 inline bool has_embedded_null(const StringSample& sample) noexcept
 {
     return std::memchr(sample.data, '\0', sample.size) != nullptr;
+}
+
+inline stl::String make_string(const StringSample& sample)
+{
+    return stl::String(sample.data, sample.size);
+}
+
+inline std::string as_string(const StringSample& sample)
+{
+    return std::string(sample.data, sample.size);
 }
 
 // 只返回可安全用于 C 串 API 的样本；data 仍指向 kSamples 中的静态元素。

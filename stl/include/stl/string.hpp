@@ -60,7 +60,8 @@ public:
     String& operator=(const char* str);
 
     // 移动
-    // 移动后源对象为空串，可复用；capacity() 不保证
+    // 目标容量：接管源容量
+    // 移动后的源：空串，可复用，容量不保证
     // 自移动赋值为 no-op
     String(String&& other) noexcept;
     String& operator=(String&& other) noexcept;

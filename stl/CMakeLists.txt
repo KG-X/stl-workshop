@@ -70,10 +70,22 @@ catch_discover_tests(test_catch2_learning
     ADD_TAGS_AS_LABELS)
 
 # C2：String 契约测试（与旧 mini_test 测试双跑）
-add_executable(test_string_catch2 tests/test_string_construction.cpp)
+add_executable(test_string_catch2
+    tests/test_string_construction.cpp
+    tests/test_string_copy_move.cpp
+    tests/test_string_capacity.cpp
+    tests/test_string_access.cpp
+    tests/test_string_append.cpp
+    tests/test_string_compare.cpp
+    tests/test_string_io.cpp
+    tests/test_string_iterator.cpp
+    tests/test_string_erase_insert.cpp)
 target_link_libraries(test_string_catch2 PRIVATE stl Catch2::Catch2WithMain)
 target_include_directories(test_string_catch2 PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/tests")
+if(MSVC)
+    target_compile_options(test_string_catch2 PRIVATE /MP)
+endif()
 
 catch_discover_tests(test_string_catch2
     DISCOVERY_MODE PRE_TEST

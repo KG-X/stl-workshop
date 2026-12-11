@@ -1,6 +1,6 @@
 # STL 容器工坊 · 教学计划
 
-> **版本** v1.13 · 2026-12-11 更新
+> **版本** v1.15 · 2026-12-11 更新
 > **性质**：活文档——随课程推进持续勾选进度、追加决策记录。
 > **读者**：学员本人 + 辅助 AI。本文由 `README.md` 与 `AGENTS.md` 引用。
 > **配套**：String 设计与 D13–D22 决策见 [string-design.md](string-design.md)；通用工程原则见 [engineering-notes.md](engineering-notes.md)。
@@ -110,16 +110,15 @@ E:\Code\STL\                  ← 仓库根 = 课程容器
 ### 阶段 C：测试工程化与 String 测试重构
 
 > 2026-12-10 调整：原阶段 C 的 Vector 移至阶段 D；本阶段先完成 Catch2 测试基建、String 测试重构与远程/CI 闭环。
+>
+> 2026-12-11 调整：C2-1～C2-4 合并为一次 String 测试全量重构，按“构造/拷贝/移动/swap → 容量/SSO → 访问/append/compare/IO → 迭代器/literals/erase/insert”的顺序实现并逐段验证；C2-5 保留为收尾。
 
 | #    | 主题                             | 核心内容                                                                                                                                                                                                       | 完成           |
 | ---- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------- |
 | C1-1 | 测试环境配置                     | Catch2 v3.16.1 构建源码 vendored 到 `stl/third_party/catch2/`；CMake `add_subdirectory` + `Catch2::Catch2WithMain` + `catch_discover_tests(PRE_TEST)`；四套 preset 冒烟；保留 BSL-1.0 LICENSE 与 `VENDORED.md` | [x] 2026-12-10 |
 | C1-2 | Catch2 学习                      | 参考旧 `test_string.cpp`，学员手写 6–8 个代表性 `TEST_CASE`（`SECTION`/`REQUIRE`/`CHECK`/`CHECK_THROWS_AS`/`GENERATE`）；AI 只 review，不代写                                                                  | [x] 2026-12-11 |
 | C2-0 | 重构准备                         | 共享样本层 `string_samples.hpp`、`StringMaker`、字节 helper；构造 pilot；旧测试覆盖清单                                                                                                                        | [x] 2026-12-11 |
-| C2-1 | 构造/拷贝/移动/swap              | 数据驱动契约测试 + 场景/白盒分层；新旧双跑                                                                                                                                                                     | [ ]            |
-| C2-2 | 容量/SSO/push_back/pop_back      | 同上                                                                                                                                                                                                           | [ ]            |
-| C2-3 | 访问/append/compare/operator+/IO | 同上                                                                                                                                                                                                           | [ ]            |
-| C2-4 | 迭代器/literals/erase/insert     | 同上                                                                                                                                                                                                           | [ ]            |
+| C2-1 | String 测试全量重构               | 构造/拷贝/移动/swap → 容量/SSO/push_back/pop_back → 访问/append/compare/operator+/IO → 迭代器/literals/erase/insert；数据驱动契约测试 + 场景/白盒分层；新旧双跑 | [x] 2026-12-11 |
 | C2-5 | 收尾                             | 删除 `mini_test`；测试契约并入 `docs/string-design.md` C10/C11/C13；`stl/README.md` 写测试指令与原则                                                                                                           | [ ]            |
 | C3-1 | 远程仓库                         | GitHub public + MIT；`LICENSE`/`THIRD_PARTY_NOTICES`；推送 main + `backup/manual-tests-baseline` 与 tag；分支保护                                                                                              | [ ]            |
 | C3-2 | CI/CD                            | GitHub Actions：Linux/Windows/ASan；tag 触发 Release 源码包                                                                                                                                                    | [ ]            |
@@ -132,7 +131,7 @@ E:\Code\STL\                  ← 仓库根 = 课程容器
 >
 > **文档落点**：测试契约进 `docs/string-design.md` 的测试部分（C10 为主，C11/C13 链接）；全工程测试指令与原则进 `stl/README.md`。
 >
-> **C2 分批顺序为建议**，C2 启动时再定；C3 的仓库名/署名/Release 版本在 C3 启动时讨论。
+> **C2-1 内部按“构造/拷贝/移动/swap → 容量/SSO → 访问/append/compare/IO → 迭代器/literals/erase/insert”的顺序实现并逐段验证**；C2-5 收尾。C3 的仓库名/署名/Release 版本在 C3 启动时讨论。
 
 ### 阶段 D：Vector 与后续容器
 

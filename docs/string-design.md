@@ -72,6 +72,7 @@ capacity_  → 可容纳字符数（不含 '\0'）；缓冲字节数 = capacity_
   - 移动赋值先自移动守卫，若目标当前是 heap 则 `delete[]` 旧堆，再转移；
   - 最后把源重置为 SSO 空串：`local_buf_[0] = '\0'; size_ = 0; capacity_ = kLocalCapacity;`
 - 两种操作都零分配、`noexcept`；D14 的契约保持不变；
+- 目标接管源的容量：移动后目标的 `capacity()` 等于移动前源的 `capacity()`；源自身的 `capacity()` 不保证；
 - 被移后契约（强于标准的 valid but unspecified）：
   - 空串：`size() == 0`、`c_str()` 可安全当 C 字符串、可析构、可重新赋值；
   - `capacity()` 不保证；当前实现回到 `kLocalCapacity`；
