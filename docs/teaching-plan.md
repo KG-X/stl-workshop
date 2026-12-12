@@ -1,6 +1,6 @@
 # STL 容器工坊 · 教学计划
 
-> **最后更新** 2026-12-11
+> **最后更新** 2026-12-12
 > **性质**：活文档——随课程推进持续勾选进度、追加决策记录。
 > **读者**：学员本人 + 辅助 AI。本文由 `README.md` 与 `AGENTS.md` 引用。
 > **配套**：String 设计与 D13–D22 决策见 [string-design.md](string-design.md)；通用工程原则见 [engineering-notes.md](engineering-notes.md)。
@@ -129,6 +129,27 @@ E:\Code\STL\                  ← 仓库根 = 课程容器
 > **文档落点**：测试契约进 `docs/string-design.md` 的测试部分（C10 为主，C11/C13 链接）；全工程测试指令与原则进 `stl/README.md`。
 >
 > **C2-1 内部按“构造/拷贝/移动/swap → 容量/SSO → 访问/append/compare/IO → 迭代器/literals/erase/insert”的顺序实现并逐段验证**；C2-2 收尾。C3 的仓库名/署名/Release 版本在 C3 启动时讨论。
+
+#### C3 分课大纲（2026-12-12 定）
+
+> C3 拆成 10 课（L0–L9），每课按 §6 SOP：教师讲概念 → 学员操作/回答 → review → 学员确认 → 才落盘/提交。
+> 配置文件（preset / workflow）须经学员批准后才写入，不提前代写；本表随进度勾选。
+> 已定参数：仓库 `stl-workshop`（public）、MIT（2026 KG-X）、SSH + 网页建库、main 走 PR + 必需检查、Release 前重跑全矩阵；D27 在 L2/L3 落定后补入 §3。
+
+| 课次 | 主题 | 核心内容 / 产出 | 验收 | 里程碑 | 完成 |
+| ---- | ---- | --------------- | ---- | ------ | ---- |
+| L0 | 远程仓库概念 | local/remote、`origin`、tracking branch、轻量 vs 附注 tag、公开仓库边界 | 口答 3 道概念题 | C3-1 | [x] 2026-12-12 |
+| L1 | LICENSE 与第三方声明 | MIT、Catch2 BSL-1.0、`THIRD_PARTY_NOTICES`；确认版权署名 | 文件定稿 | C3-1 | [x] 2026-12-12 |
+| L2 | SSH + 建库 + 首推 | 加公钥、网页建空仓库、`remote add`、push main/备份分支/tag | `ssh -T` 成功；远端三样齐全 | C3-1 | [ ] |
+| L3 | 分支与 tag 保护 | Rulesets、required checks、bypass；网页配置 | 直接 push main 被拒；PR 才能合并 | C3-1 | [ ] |
+| L4 | CI preset 设计 | 生成器/单多配置；`win-ci`/`win-ci-asan`；本机四套不动 | `cmake --list-presets` 正确 | C3-2 | [ ] |
+| L5 | `ci.yml` 逐段 | 触发、权限、并发、matrix、MSVC 环境、ASan | YAML 校验通过 | C3-2 | [ ] |
+| L6 | `release.yml` 逐段 | `workflow_call`、tag/版本校验、`git archive`、`gh release`、幂等 | 本地 dry-run 通过 | C3-2 | [ ] |
+| L7 | 首次 CI 与排错 | 4 个 job 日志；ASan `/RTC1`、Ninja 缺失等 | 4 个 check 全绿 | C3-2 | [ ] |
+| L8 | `v0.1.0` Release | tag、verify→release、下载资产并解压构建 | 3 个资产可用 | C3-2 | [ ] |
+| L9 | 文档同步 | 勾选 C3、D27、engineering-notes、README badge | 文档一致 | C3-2 | [ ] |
+
+> L0–L3 对应 C3-1；L4–L8 对应 C3-2；L8 完成端到端 Release，L9 收尾文档。
 
 ### 阶段 D：Vector 与后续容器
 
