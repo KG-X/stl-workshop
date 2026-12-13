@@ -96,6 +96,30 @@ Linux ASan 是泄漏门禁；Windows 查泄漏用普通 Debug + `_CrtSetDbgFlag`
 - 允许实现比标准更强的契约，前提是注释写清、测试钉死；
 - 文档用链接引用 ADR，不复制决策表格，避免两处维护。
 
+## A8. 远程仓库与首次推送
+
+- 远程只是“名字 + URL + refs”；`origin` 是约定，不是特殊对象。
+- 首次推送前审计：构建产物、密钥、大文件、绝对路径、作者邮箱；public 仓库的历史、fork、缓存都不可撤回。
+- 空仓库首推：网页建库时不要初始化 README/.gitignore/license，避免 unrelated histories；若已初始化，删库重建比 `--force` 干净。
+- 分支与 tag 是不同 ref：`git push origin main` 不推 tag；发布用 `git push origin vX.Y.Z`，不要 `--tags` 批量推。
+- 发布用 annotated tag（tagger/日期/说明，可签名）；轻量 tag 只适合临时标记。
+- SSH：公钥末尾 comment 不参与认证；GitHub 用邮箱关联 commit，不是用 key comment。
+- 22 端口被重置时走 `ssh.github.com:443`；改 `~/.ssh/config` 前先核对 host key 指纹与 `github.com` 一致，不盲目 `accept-new`。
+- 身份按仓库隔离：`git config --local user.name/email`；global 留给其他托管平台；邮箱不一致时优先在首推前重写历史。
+
+## A9. GitHub Actions CI/CD
+
+- 触发：`push`（main）+ `pull_request` + `workflow_call`；tag 发布单独 workflow，避免普通 push 误发布。
+- 权限：workflow 默认 `contents: read`；只有发布 job 需要 `contents: write`；不需要 PAT 时用 `GITHUB_TOKEN`。
+- 并发：按 ref 分组取消旧 run；发布设置 `cancel-in-progress: false`。
+- 矩阵：OS × sanitizer；job `name` 固定为 `linux-debug` 等，直接作为 required checks。
+- 复用：`release.yml` 用 `uses: ./.github/workflows/ci.yml`，发布前重跑完整矩阵，避免“tag 打错 commit”。
+- 版本门禁：tag 去 `v` 后必须等于 `project(VERSION)`；`git archive <tag>` 生成源码包 + `SHA256SUMS`，用 `gh release create/upload --clobber` 保持幂等。
+- 保护：Rulesets 管 main（PR + required checks + 禁删除/force push）与 tag（禁删除/移动）；bypass 留空。
+- runner 事实：GitHub 托管 Windows 已无 VS2019 镜像，用 VS2022 + Ninja；Linux 用 ubuntu-22.04 对齐本地 g++ 11。
+- 常见顺序错误：required checks 必须在 PR 上至少跑过一次才能选中；tag 必须打在包含 `release.yml` 的 commit 上。
+- 第三方 action 先用主版本 tag（如 `@v4`、`@v1`），需要更强供应链保证时 pin 到 commit SHA。
+
 ---
 
 # Part B · 通用工程原则
@@ -252,6 +276,14 @@ Linux ASan 是泄漏门禁；Windows 查泄漏用普通 Debug + `_CrtSetDbgFlag`
 - [ ] `emplace_back` 参数转发、自引用插入（`v.insert(v.begin(), v[0])`）考虑了吗？
 - [ ] 元素构造失败时的清理路径测了吗？
 
+**CI / 发布：**
+
+- [ ] workflow 权限最小化，只有发布 job 写仓库？
+- [ ] job 名称稳定，四个 required checks 已配置？
+- [ ] tag 与 `project(VERSION)` 一致，且打在绿色 main 上？
+- [ ] Release 资产含源码包 + `SHA256SUMS`，解压后能离线构建？
+- [ ] main/tag 保护与 bypass 策略明确，没有“临时绕过”留在配置里？
+
 ## 事故速查
 
 | 症状 | 根因 | 预防 |
@@ -265,6 +297,12 @@ Linux ASan 是泄漏门禁；Windows 查泄漏用普通 Debug + `_CrtSetDbgFlag`
 | 赋值后容量丢失 | 临时量触发移动赋值 | 明确值类别；容量策略测试 |
 | 悬垂指针/迭代器 | 扩容后继续用旧地址 | 文档化失效规则；白盒测试注明 |
 | 浮点容量误差 | 用 `float/double` 算尺寸 | 整数/有理数因子 |
+| GitHub push `Connection reset ... port 22` | 22 端口被网络重置 | 走 `ssh.github.com:443`；先核对 host key 指纹 |
+| `GH013: Repository rule violations` | Rulesets 拒绝直推 | 走 PR；检查 required checks / tag 保护 |
+| required check 无法选择 | 该 check 尚未在 PR 上跑过 | 先让 CI 跑一次，再在规则集里勾选 |
+| tag 不触发 Release | tag 不匹配 `v*`，或 tag 指向的 commit 无 `release.yml` | tag 打在含 workflow 的绿色 main 上 |
+| Release 版本校验失败 | tag 与 `project(VERSION)` 不一致 | 改 tag 或版本，不绕过校验 |
+| Windows ASan `0xc0000135` / D8016 | ASan DLL 不在 PATH / `/RTC1` 冲突 | VS 开发者环境；必要时 `/RTC-` |
 
 String 专项事故与测试细节见 [string-design.md](string-design.md) 的 C9/C10。
 
@@ -273,7 +311,7 @@ String 专项事故与测试细节见 [string-design.md](string-design.md) 的 C
 # Part D · 参考
 
 - [AGENTS.md](../AGENTS.md)：协作红线、构建入口、代码/测试纪律
-- [teaching-plan.md](teaching-plan.md)：课程进度与课程/工具链决策 D1–D12
+- [teaching-plan.md](teaching-plan.md)：课程进度与 D1–D28 决策（附录 A）
 - [string-design.md](string-design.md)：String 契约、实现模式、测试清单与 D13–D22
 - [stl/README.md](../stl/README.md)：库门面与当前 API
 - [stl/include/stl/string.hpp](../stl/include/stl/string.hpp)：String 公共契约的最终来源
