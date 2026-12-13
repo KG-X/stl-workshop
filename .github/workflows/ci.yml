@@ -1,0 +1,88 @@
+# 远程门禁：Linux / Windows × Debug / ASan 四套构建全绿才算通过。
+#
+# - Linux 直接用本地 preset；
+# - GitHub 托管 runner 没有 VS2019 镜像，Windows 用 VS2022 的 cl + Ninja，
+#   走 CI 专用 preset（win-msvc-ninja / win-msvc-ninja-asan）；
+# - 依赖已 vendored（Catch2），CI 不需要联网拉第三方源码。
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+# 同一 ref 的新 push 取消旧运行；PR 与 main 的 group 不同，互不干扰。
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-debug
+            preset: linux-gcc
+          - name: linux-asan
+            preset: linux-gcc-asan
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configure
+        working-directory: stl
+        run: cmake --preset ${{ matrix.preset }}
+
+      - name: Build
+        working-directory: stl
+        run: cmake --build --preset ${{ matrix.preset }}
+
+      - name: Test
+        working-directory: stl
+        env:
+          # Linux ASan 同时是 LSan 泄漏门禁；显式写死，避免 runner 默认值变化。
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+        run: ctest --preset ${{ matrix.preset }}
+
+  windows:
+    name: ${{ matrix.name }}
+    runs-on: windows-2022
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: windows-debug
+            preset: win-msvc-ninja
+          - name: windows-asan
+            preset: win-msvc-ninja-asan
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # 把 cl.exe、link.exe 与 ASan 运行时 DLL 所在目录加入 PATH。
+      - name: Set up MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Configure
+        working-directory: stl
+        run: cmake --preset ${{ matrix.preset }}
+
+      - name: Build
+        working-directory: stl
+        run: cmake --build --preset ${{ matrix.preset }}
+
+      - name: Test
+        working-directory: stl
+        run: ctest --preset ${{ matrix.preset }}
