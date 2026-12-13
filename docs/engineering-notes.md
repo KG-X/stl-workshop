@@ -115,6 +115,7 @@ Linux ASan 是泄漏门禁；Windows 查泄漏用普通 Debug + `_CrtSetDbgFlag`
 - 矩阵：OS × sanitizer；job `name` 固定为 `linux-debug` 等，直接作为 required checks。
 - 复用：`release.yml` 用 `uses: ./.github/workflows/ci.yml`，发布前重跑完整矩阵，避免“tag 打错 commit”。
 - 版本门禁：tag 去 `v` 后必须等于 `project(VERSION)`；`git archive <tag>` 生成源码包 + `SHA256SUMS`，用 `gh release create/upload --clobber` 保持幂等。
+- 发布后验收：下载 tar.gz，与从同一 tag 重新 `git archive` 的 SHA256 对比；解压后跑一次构建/测试。
 - 保护：Rulesets 管 main（PR + required checks + 禁删除/force push）与 tag（禁删除/移动）；bypass 留空。
 - runner 事实：GitHub 托管 Windows 已无 VS2019 镜像，用 VS2022 + Ninja；Linux 用 ubuntu-22.04 对齐本地 g++ 11。
 - 常见顺序错误：required checks 必须在 PR 上至少跑过一次才能选中；tag 必须打在包含 `release.yml` 的 commit 上。

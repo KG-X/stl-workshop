@@ -97,7 +97,7 @@ E:\Code\STL\                  ← 仓库根 = 课程容器
 | C2-1 | String 测试全量重构 | 构造/拷贝/移动/swap → 容量/SSO/push_back/pop_back → 访问/append/compare/operator+/IO → 迭代器/literals/erase/insert；数据驱动契约测试 + 场景/白盒分层；新旧双跑                                                | [x] 2026-12-11 |
 | C2-2 | 收尾                | 删除 `mini_test` / 旧 `test_string` / C1 学习测试；`test_string_catch2` 收口为 `test_string`；测试契约并入 `docs/string-design.md` 测试部分；`stl/README.md` 写测试指令与原则                                  | [x] 2026-12-11 |
 | C3-1 | 远程仓库            | GitHub public + MIT；`LICENSE`/`THIRD_PARTY_NOTICES`；推送 main + `backup/manual-tests-baseline` 与 tag；分支保护                                                                                              | [x] 2026-12-13 |
-| C3-2 | CI/CD               | GitHub Actions：Linux/Windows/ASan；tag 触发 Release 源码包                                                                                                                                                    | [ ]            |
+| C3-2 | CI/CD               | GitHub Actions：Linux/Windows/ASan；tag 触发 Release 源码包                                                                                                                                                    | [x] 2026-12-13 |
 
 > **C1 分工（2026-12-10 定）**：环境配置由学员操作、AI 逐步引导；C1 测试代码全部由学员手写，AI 只 review。C2 分工在 C2 启动时再定。
 >
@@ -109,7 +109,7 @@ E:\Code\STL\                  ← 仓库根 = 课程容器
 >
 > **C2-1 内部按“构造/拷贝/移动/swap → 容量/SSO → 访问/append/compare/IO → 迭代器/literals/erase/insert”的顺序实现并逐段验证**；C2-2 收尾。C3 的仓库名/署名/Release 版本在 C3 启动时讨论。
 
-> **C3 进度（2026-12-13）**：远程仓库、Rulesets、四套 CI 与 PR 合并已完成；`v0.1.0` Release 待 L9 验收，C3-2 在验收后勾选。
+> **C3 完成（2026-12-13）**：`v0.1.0` 已发布（[Release](https://github.com/KG-X/stl-workshop/releases/tag/v0.1.0)）；源码包 SHA256 与 tag 重建一致，解压后 Linux 构建 + 79 测试全绿。
 
 #### C3 分课大纲（2026-12-12 定）
 
@@ -128,7 +128,7 @@ E:\Code\STL\                  ← 仓库根 = 课程容器
 | L6   | `release.yml` 逐段   | `workflow_call`、tag/版本校验、`git archive`、`gh release`、幂等                                    | 本地 dry-run 通过                | C3-2   | [x] 2026-12-13 |
 | L7   | 首次 CI 与排错       | 4 个 job 日志；ASan `/RTC1`、Ninja 缺失等                                                           | 4 个 check 全绿                  | C3-2   | [x] 2026-12-13 |
 | L8   | 文档同步             | 勾选 C3-1、D27/D28、engineering-notes、README badge；C3-2 待 Release 后补勾 | 文档一致                         | C3-2   | [x] 2026-12-13 |
-| L9   | `v0.1.0` Release     | tag、verify→release、下载资产并解压构建 | 3 个资产可用                     | C3-2   | [ ]            |
+| L9   | `v0.1.0` Release     | tag、verify→release、下载资产并解压构建 | 3 个资产可用                     | C3-2   | [x] 2026-12-13 |
 
 > L0–L3 对应 C3-1；L4–L9 对应 C3-2；L8 收尾文档，L9 完成端到端 Release。
 

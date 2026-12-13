@@ -10,7 +10,7 @@ CMake 双端构建、调试、测试与 AI 协作规范。
 
 - 远程：<https://github.com/KG-X/stl-workshop>
 - 默认分支 `main`：PR + 四套 CI（Linux/Windows × Debug/ASan）作为门禁
-- 发布：tag `vX.Y.Z` 触发 GitHub Release 源码包
+- 发布：tag `vX.Y.Z` 触发 GitHub Release 源码包；见 [Releases](https://github.com/KG-X/stl-workshop/releases)
 - 克隆：`git clone https://github.com/KG-X/stl-workshop.git`
 
 ## 文档导航
