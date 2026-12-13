@@ -11,18 +11,17 @@
 - `stl` 为 **STATIC** 库（`src/string.cpp`）
 - 已实现 `String`（M1–M8）：构造/拷贝/移动、容量管理、访问/追加、比较/I/O、迭代器、SSO、带长度/填充构造、`erase`/`insert`、`_s` 字面量
 - String 测试已迁移到 Catch2 v3.16.1（vendored 在 `third_party/catch2/`），旧的 `mini_test` 与旧测试文件已删除
-- 下一步：C3 远程仓库 + CI/CD，之后进入 Vector 阶段
 
 ## 构建与测试
 
 在本目录（`stl/`）下执行：
 
-| 端 | 配置 | 构建 | 测试 |
-|---|---|---|---|
-| Windows（MSVC） | `win-msvc` | `win-msvc-debug` | `win-msvc-debug` |
-| Windows ASan | `win-msvc-asan` | `win-msvc-asan` | `win-msvc-asan` |
-| Linux（WSL2；g++/Ninja） | `linux-gcc` | `linux-gcc` | `linux-gcc` |
-| Linux ASan | `linux-gcc-asan` | `linux-gcc-asan` | `linux-gcc-asan` |
+| 端                 | 配置             | 构建             | 测试             |
+| ------------------ | ---------------- | ---------------- | ---------------- |
+| Windows（MSVC）    | `win-msvc`       | `win-msvc-debug` | `win-msvc-debug` |
+| Windows ASan       | `win-msvc-asan`  | `win-msvc-asan`  | `win-msvc-asan`  |
+| Linux（WSL2；GCC） | `linux-gcc`      | `linux-gcc`      | `linux-gcc`      |
+| Linux ASan         | `linux-gcc-asan` | `linux-gcc-asan` | `linux-gcc-asan` |
 
 ```bash
 cmake --preset win-msvc
@@ -30,8 +29,7 @@ cmake --build --preset win-msvc-debug
 ctest --preset win-msvc-debug
 ```
 
-命名规则：`<os>-<compiler>[-<generator>][-asan]`。Linux 固定 Ninja，故省略生成器；
-Windows 本地用 VS 生成器（`win-msvc`），CI 用 Ninja（`win-msvc-ninja`）。
+命名规则：`<os>-<compiler>[-<generator>][-asan]`。Linux 固定 Ninja，故省略生成器。
 
 Windows ASan 的构建与 `ctest` 需在 VS 开发者命令提示符中运行（运行时 DLL 不在默认 PATH）；
 完整验证入口见 [AGENTS.md](../AGENTS.md) §3。
@@ -51,7 +49,7 @@ ctest --preset linux-gcc
 
 # ASan
 ctest --preset win-msvc-asan     # 在 VS 开发者命令提示符中
-ctest --preset linux-gcc-asan        # Linux ASan 同时是 LSan 泄漏门禁
+ctest --preset linux-gcc-asan    # Linux ASan 同时是 LSan 泄漏门禁
 ```
 
 构建仍是三个入口：
@@ -109,3 +107,8 @@ Catch2 默认随机顺序运行测试；测试必须相互独立，不能依赖�
 - 类不变量：`size_ <= capacity_`，`capacity_ == kLocalCapacity` 时为 SSO，否则为堆；
   `data()[size_] == '\0'`
 - String 的契约、实现取舍与决策见 [docs/string-design.md](../docs/string-design.md)
+
+## 许可证
+
+本库代码采用 MIT；单独分发 `stl/` 时请一并带上仓库根 `LICENSE` 与 `THIRD_PARTY_NOTICES.md`
+（Catch2 为 BSL-1.0），完整声明见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。

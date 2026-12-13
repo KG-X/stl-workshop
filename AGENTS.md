@@ -20,9 +20,11 @@
 |---|---|
 | `stl/` | 库工程本体：独立 CMake 工程（`include/stl/`、`src/`、`tests/`、`examples/`） |
 | `stl/README.md` | 库门面：当前 API、构建与契约入口 |
-| `docs/teaching-plan.md` | 课程计划（活文档：进度勾选、课程/工具链决策 D1–D12） |
+| `.github/workflows/` | CI（`ci.yml`）与 tag 发布（`release.yml`） |
+| `docs/teaching-plan.md` | 课程计划（活文档：进度勾选、决策 D1–D28 见附录 A） |
 | `docs/string-design.md` | String 契约、数据模型、实现取舍、测试清单与 D13–D22 |
 | `docs/engineering-notes.md` | 通用工程原则、工具链实践、检查清单与事故索引 |
+| `LICENSE` / `THIRD_PARTY_NOTICES.md` | MIT 与 Catch2 BSL-1.0 声明 |
 | `AGENTS.md` | 本文件 |
 | `README.md` | 课程门面与导航 |
 
@@ -53,6 +55,8 @@ ctest --preset linux-gcc-asan
 
 - CI 另用 `win-msvc-ninja` / `win-msvc-ninja-asan`（Ninja + MSVC；GitHub runner 无 VS2019 镜像），
   不属于本机验收矩阵。
+- 远程门禁：GitHub Actions 四套（`linux-debug` / `linux-asan` / `windows-debug` / `windows-asan`）；
+  `main` 只接受 PR + required checks；tag `v*` 禁删除/移动。
 
 - 调试：VSCode 双端配置见 `.vscode/launch.json`（Windows: cppvsdbg；WSL: cppdbg + gdb）。
 - **Windows ASan 注意**：ASan 运行时 DLL 不在默认 PATH，`win-msvc-asan` 的构建与 `ctest` 必须在
@@ -84,10 +88,12 @@ ctest --preset linux-gcc-asan
 - 纯格式化改动单独用 `style:` 提交，与逻辑变更隔离（便于日后 git blame 时忽略）。
 - 每个 commit 必须可构建、双端测试全绿。
 - 高风险实验开短命分支（`experiment/*`），完成即合并并删除。
+- 发布：版本由 `project(stl VERSION ...)` 唯一决定；annotated tag `vX.Y.Z` 只打在绿色 main 上；
+  `git push origin vX.Y.Z` 触发 Release，不用 `git push --tags` 批量推。
 
 ## 7. 文档约定
 
-- 教学计划是活文档：完成一课即勾选；每个新决策追加到其 §3 决策记录表。
+- 教学计划是活文档：完成一课即勾选；每个新决策追加到 `docs/teaching-plan.md` 附录 A 的决策记录。
 - 双级 README：仓库根 = 课程门面；`stl/README.md` = 库门面（跟着库走）。
 - 给未来 AI 的上下文：先读本文件 → `stl/README.md` → 改 String 读 `docs/string-design.md` →
   需要通用工程经验读 `docs/engineering-notes.md` → 需要课程进度/历史读 `docs/teaching-plan.md`。
