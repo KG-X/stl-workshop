@@ -1,0 +1,74 @@
+# 发布流水线：只有 v* tag 触发。
+#
+# 顺序：复用 ci.yml 跑完整四套构建 → 校验 tag 与 CMake 版本一致 → 打源码包 → 建 Release。
+# 版本唯一来源是 stl/CMakeLists.txt 的 project(VERSION)，tag 只是它的镜像。
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+# 发布不可取消：重复触发时排队而不是中断。
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    name: Package and publish
+    needs: verify
+    runs-on: ubuntu-22.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # git archive 需要 tag 对象与完整提交；浅克隆会缺对象。
+          fetch-depth: 0
+
+      - name: Check tag matches CMake version
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME#v}"
+          cmake_version="$(grep -E '^[[:space:]]*VERSION[[:space:]]+[0-9]+\.[0-9]+\.[0-9]+' stl/CMakeLists.txt \
+            | head -n1 | awk '{print $2}' || true)"
+          echo "tag=${GITHUB_REF_NAME} -> ${tag}"
+          echo "cmake_version=${cmake_version}"
+          if [ -z "${cmake_version}" ] || [ "${tag}" != "${cmake_version}" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match project VERSION '${cmake_version}'"
+            exit 1
+          fi
+
+      - name: Build source archives
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          git archive --format=tar.gz --prefix="stl-${version}/" \
+            -o "stl-${version}.tar.gz" "${GITHUB_REF_NAME}"
+          git archive --format=zip --prefix="stl-${version}/" \
+            -o "stl-${version}.zip" "${GITHUB_REF_NAME}"
+          sha256sum "stl-${version}.tar.gz" "stl-${version}.zip" > SHA256SUMS
+          ls -lh "stl-${version}.tar.gz" "stl-${version}.zip" SHA256SUMS
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#v}"
+          assets=("stl-${version}.tar.gz" "stl-${version}.zip" "SHA256SUMS")
+          if gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1; then
+            # 重跑工作流时覆盖同名资产，保持幂等。
+            gh release upload "${GITHUB_REF_NAME}" "${assets[@]}" --clobber
+          else
+            gh release create "${GITHUB_REF_NAME}" "${assets[@]}" \
+              --title "stl ${GITHUB_REF_NAME}" --generate-notes
+          fi
