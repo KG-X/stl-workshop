@@ -1,6 +1,6 @@
 # STL 容器工坊 · 教学计划
 
-> **最后更新** 2026-12-12
+> **最后更新** 2026-12-13
 > **性质**：活文档——随课程推进持续勾选进度、追加决策记录。
 > **读者**：学员本人 + 辅助 AI。本文由 `README.md` 与 `AGENTS.md` 引用。
 > **配套**：String 设计与 D13–D22 决策见 [string-design.md](string-design.md)；通用工程原则见 [engineering-notes.md](engineering-notes.md)。
@@ -39,7 +39,7 @@
 | D4  | 测试路线       | 先手写微型断言框架，阶段末期可选引入 doctest                                                                                                                                                                                                                                          | 先懂原理，再上工程工具                                                      |
 | D5  | 调试           | VSCode 为唯一主界面（Windows 用 cppvsdbg，WSL 用 Remote-WSL + gdb）；VS2019 作重型备胎                                                                                                                                                                                                | 一套键位心智，双端通吃                                                      |
 | D6  | 换行/编码      | 仓库统一 LF + UTF-8（.gitattributes + .editorconfig 把关）                                                                                                                                                                                                                            | 跨平台双端构建的卫生前提                                                    |
-| D7  | 构建入口       | CMakePresets.json（version 3）：`win-msvc` / `linux-ninja` 双 preset                                                                                                                                                                                                                  | 两端同一命令：`cmake --preset <名>`                                         |
+| D7  | 构建入口       | CMakePresets.json（version 3）：`win-msvc` / `linux-gcc` 双 preset（D27 改名）                                                                                                                                                                                                         | 两端同一命令：`cmake --preset <名>`                                         |
 | D8  | 命名           | 文件/目录名用 ASCII，内容可中文                                                                                                                                                                                                                                                       | 工具链与 AI 兼容性最佳（本文档即此规则首例）                                |
 | D9  | 仓库分层       | 仓库根 = 课程容器（git 治理 + docs）；`stl/` = 完整独立 CMake 工程（库与 tests/examples 同住）                                                                                                                                                                                        | 兑现"独立成活"承诺；贴近 fmt/spdlog 式库仓库形态                            |
 | D10 | 代码风格       | clang-format：Google 基线 + 4 空格 + 100 列 + 指针贴类型 + Stroustrup 大括号（函数体换行、控制语句同行、else/catch 另起）                                                                                                                                                             | 学员拍板；风格交工具执行，人只审阅                                          |
@@ -49,8 +49,9 @@
 | D24 | 测试框架与依赖 | Catch2 v3.16.1 构建源码 vendored 到 `stl/third_party/catch2/`（保留 `CMake/`、`src/`、`extras/`，裁剪上游 `tests/`、`docs/`；不用 FetchContent/amalgamated）；`add_subdirectory` + `Catch2::Catch2WithMain` + `catch_discover_tests(PRE_TEST)`；保留 BSL-1.0 LICENSE 与 `VENDORED.md` | 双端离线可复现；许可证合规；CTest 按 `TEST_CASE` 粒度                       |
 | D25 | 远程与 CI/CD   | GitHub public + MIT；CI 覆盖 Linux/Windows/ASan；tag 触发 Release 源码包；C3 启动时再定仓库名/署名/版本                                                                                                                                                                               | 完成从本地到远程的工程闭环                                                  |
 | D26 | 库版本策略     | CMake `project(stl VERSION ...)` 唯一来源；`configure_file` 生成 `version.hpp`；文档只保留最后更新日期；发布 tag `vX.Y.Z`，`0.x` 允许 minor 破坏性变更                                                                                                                               | 消除多处手写版本；C3 打包/CI 直接消费 CMake 版本                            |
+| D27 | preset 命名    | 规则 `<os>-<compiler>[-<generator>][-asan]`；`linux-ninja`→`linux-gcc`、`linux-asan`→`linux-gcc-asan`；Linux 显式 `CMAKE_CXX_COMPILER=g++`，Windows Ninja 显式 `cl`；CI Windows 用 `win-msvc-ninja*`                                                                                  | 编译器作主轴；生成器仅在 Windows 双生成器时入名消歧；显式编译器避免环境默认漂移 |
 
-> **String 设计决策 D13–D22** 已移至 [string-design.md](string-design.md) 的 ADR 附录；本表保留课程、工具链与工程约定 D1–D12，以及阶段 C/D 路线 D23–D26，避免教学计划与设计文档两处维护。
+> **String 设计决策 D13–D22** 已移至 [string-design.md](string-design.md) 的 ADR 附录；本表保留课程、工具链与工程约定 D1–D12，以及阶段 C/D 路线 D23–D27，避免教学计划与设计文档两处维护。
 
 > **D4 更新（2026-12-10）**：手写 mini_test 阶段已完成；阶段 C 按 D23/D24 引入 Catch2 v3.16.1，不再采用 doctest 路线。D4 保留为历史决策。
 
@@ -134,15 +135,15 @@ E:\Code\STL\                  ← 仓库根 = 课程容器
 
 > C3 拆成 10 课（L0–L9），每课按 §6 SOP：教师讲概念 → 学员操作/回答 → review → 学员确认 → 才落盘/提交。
 > 配置文件（preset / workflow）须经学员批准后才写入，不提前代写；本表随进度勾选。
-> 已定参数：仓库 `stl-workshop`（public）、MIT（2026 KG-X）、SSH + 网页建库、main 走 PR + 必需检查、Release 前重跑全矩阵；D27 在 L2/L3 落定后补入 §3。
+> 已定参数：仓库 `stl-workshop`（public）、MIT（2026 KG-X）、SSH + 网页建库、main 走 PR + 必需检查、Release 前重跑全矩阵；D27 记录 preset 命名规则。
 
 | 课次 | 主题 | 核心内容 / 产出 | 验收 | 里程碑 | 完成 |
 | ---- | ---- | --------------- | ---- | ------ | ---- |
 | L0 | 远程仓库概念 | local/remote、`origin`、tracking branch、轻量 vs 附注 tag、公开仓库边界 | 口答 3 道概念题 | C3-1 | [x] 2026-12-12 |
 | L1 | LICENSE 与第三方声明 | MIT、Catch2 BSL-1.0、`THIRD_PARTY_NOTICES`；确认版权署名 | 文件定稿 | C3-1 | [x] 2026-12-12 |
-| L2 | SSH + 建库 + 首推 | 加公钥、网页建空仓库、`remote add`、push main/备份分支/tag | `ssh -T` 成功；远端三样齐全 | C3-1 | [ ] |
-| L3 | 分支与 tag 保护 | Rulesets、required checks、bypass；网页配置 | 直接 push main 被拒；PR 才能合并 | C3-1 | [ ] |
-| L4 | CI preset 设计 | 生成器/单多配置；`win-ci`/`win-ci-asan`；本机四套不动 | `cmake --list-presets` 正确 | C3-2 | [ ] |
+| L2 | SSH + 建库 + 首推 | 加公钥、网页建空仓库、`remote add`、push main/备份分支/tag；SSH 走 443 | `ssh -T` 成功；远端三样齐全 | C3-1 | [x] 2026-12-13 |
+| L3 | 分支与 tag 保护 | Rulesets、bypass；main 基线保护（PR/禁删除/禁 force push）；required checks 留到 L7 | 直接 push main 被拒；PR 才能合并 | C3-1 | [x] 2026-12-13 |
+| L4 | CI preset 设计 | 生成器/单多配置；`win-msvc-ninja`/`win-msvc-ninja-asan`；Linux 两套改名 `linux-gcc*` 并显式钉编译器 | `cmake --list-presets` 正确 | C3-2 | [x] 2026-12-13 |
 | L5 | `ci.yml` 逐段 | 触发、权限、并发、matrix、MSVC 环境、ASan | YAML 校验通过 | C3-2 | [ ] |
 | L6 | `release.yml` 逐段 | `workflow_call`、tag/版本校验、`git archive`、`gh release`、幂等 | 本地 dry-run 通过 | C3-2 | [ ] |
 | L7 | 首次 CI 与排错 | 4 个 job 日志；ASan `/RTC1`、Ninja 缺失等 | 4 个 check 全绿 | C3-2 | [ ] |
