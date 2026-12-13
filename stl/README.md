@@ -21,14 +21,17 @@
 |---|---|---|---|
 | Windows（MSVC） | `win-msvc` | `win-msvc-debug` | `win-msvc-debug` |
 | Windows ASan | `win-msvc-asan` | `win-msvc-asan` | `win-msvc-asan` |
-| WSL（g++/Ninja） | `linux-ninja` | `linux-ninja` | `linux-ninja` |
-| WSL ASan | `linux-asan` | `linux-asan` | `linux-asan` |
+| Linux（WSL2；g++/Ninja） | `linux-gcc` | `linux-gcc` | `linux-gcc` |
+| Linux ASan | `linux-gcc-asan` | `linux-gcc-asan` | `linux-gcc-asan` |
 
 ```bash
 cmake --preset win-msvc
 cmake --build --preset win-msvc-debug
 ctest --preset win-msvc-debug
 ```
+
+命名规则：`<os>-<compiler>[-<generator>][-asan]`。Linux 固定 Ninja，故省略生成器；
+Windows 本地用 VS 生成器（`win-msvc`），CI 用 Ninja（`win-msvc-ninja`）。
 
 Windows ASan 的构建与 `ctest` 需在 VS 开发者命令提示符中运行（运行时 DLL 不在默认 PATH）；
 完整验证入口见 [AGENTS.md](../AGENTS.md) §3。
@@ -44,11 +47,11 @@ Windows ASan 的构建与 `ctest` 需在 VS 开发者命令提示符中运行（
 ```bash
 # 双端 Debug
 ctest --preset win-msvc-debug
-ctest --preset linux-ninja
+ctest --preset linux-gcc
 
 # ASan
 ctest --preset win-msvc-asan     # 在 VS 开发者命令提示符中
-ctest --preset linux-asan        # Linux ASan 同时是 LSan 泄漏门禁
+ctest --preset linux-gcc-asan        # Linux ASan 同时是 LSan 泄漏门禁
 ```
 
 构建仍是三个入口：
@@ -79,9 +82,9 @@ ctest --preset win-msvc-debug -N -L contract
 
 ```bash
 # WSL
-./build/linux-ninja/test_string "[string]"
-./build/linux-ninja/test_string "[string][construction]"
-./build/linux-ninja/test_string "~[smoke]"
+./build/linux-gcc/test_string "[string]"
+./build/linux-gcc/test_string "[string][construction]"
+./build/linux-gcc/test_string "~[smoke]"
 
 # Windows
 build/win-msvc/Debug/test_string.exe "[string]"
