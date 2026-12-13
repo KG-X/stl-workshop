@@ -27,7 +27,7 @@ CMake 双端构建、调试、测试与 AI 协作规范。
 | 端 | 配置 | 构建 | 测试 |
 |---|---|---|---|
 | Windows | `cmake --preset win-msvc` | `cmake --build --preset win-msvc-debug` | `ctest --preset win-msvc-debug` |
-| WSL | `cmake --preset linux-ninja` | `cmake --build --preset linux-ninja` | `ctest --preset linux-ninja` |
+| Linux（WSL2） | `cmake --preset linux-gcc` | `cmake --build --preset linux-gcc` | `ctest --preset linux-gcc` |
 
 完整验证矩阵（含 ASan）与 Windows ASan 注意事项见 [AGENTS.md](AGENTS.md) §3。
 

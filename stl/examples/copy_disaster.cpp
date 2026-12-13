@@ -5,7 +5,7 @@
 // → 析构时同一块内存被 delete[] 两次 → double free。
 //
 // 运行（ASan 构建）：
-//   WSL:     ./build/linux-asan/copy_disaster
+//   WSL:     ./build/linux-gcc-asan/copy_disaster
 //   Windows: 须在 "x64 Native Tools Command Prompt for VS 2019" 中运行
 //            （ASan 运行时 DLL 靠开发者环境注入的 PATH 才能找到）
 #include <cstddef>

@@ -14,7 +14,7 @@
       "name": "WSL: debug_demo (gdb)",
       "type": "cppdbg",
       "request": "launch",
-      "program": "${workspaceFolder}/stl/build/linux-ninja/debug_demo",
+      "program": "${workspaceFolder}/stl/build/linux-gcc/debug_demo",
       "args": [],
       "cwd": "${workspaceFolder}/stl",
       "MIMode": "gdb",

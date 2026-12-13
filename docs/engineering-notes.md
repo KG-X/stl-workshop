@@ -1,6 +1,6 @@
 # 通用工程笔记
 
-> **最后更新** 2026-12-09
+> **最后更新** 2026-12-13
 > **范围**：可复用的工程原则、工具链实践、测试/提交流程与检查清单。
 > **不包含** String/Vector 的具体设计；容器设计见 [string-design.md](string-design.md) 等设计文档。
 > **配套**：[AGENTS.md](../AGENTS.md)（协作与验收入口）、[teaching-plan.md](teaching-plan.md)（课程与进度）、[string-design.md](string-design.md)（String 契约与 D13–D22）。
@@ -35,6 +35,10 @@ ctest --preset <test>
 - 多配置生成器（VS）用 build preset 的 `configuration` 选 Debug；单配置生成器（Ninja）由 `CMAKE_BUILD_TYPE` 决定；
 - build/test preset 通过 `configurePreset` 绑定构建目录，`ctest --preset` 不需要再写 `--test-dir -C`；
 - 个人覆盖放 `CMakeUserPresets.json`（gitignore），不污染团队共享配置。
+
+命名规则：`<os>-<compiler>[-<generator>][-asan]`。编译器是主轴；生成器只在同一个
+OS + 编译器存在多个生成器时入名（如 Windows 的 VS 与 Ninja）。Linux preset 显式设置
+`CMAKE_CXX_COMPILER=g++`，Windows Ninja 显式 `cl`，不要依赖 PATH 的默认编译器。
 
 工程习惯：新增构建配置时加 preset，而不是维护第二套命令；文档、CI、IDE 都消费同一份 preset。
 

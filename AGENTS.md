@@ -36,20 +36,23 @@ cmake --preset win-msvc
 cmake --build --preset win-msvc-debug
 ctest --preset win-msvc-debug
 
-# WSL（g++ / Ninja / 单配置）
-cmake --preset linux-ninja
-cmake --build --preset linux-ninja
-ctest --preset linux-ninja
+# Linux（本机 WSL2；g++ / Ninja / 单配置）
+cmake --preset linux-gcc
+cmake --build --preset linux-gcc
+ctest --preset linux-gcc
 
 # ASan（内存错误检测；配置与普通构建互相独立）
 cmake --preset win-msvc-asan
 cmake --build --preset win-msvc-asan
 ctest --preset win-msvc-asan
 
-cmake --preset linux-asan
-cmake --build --preset linux-asan
-ctest --preset linux-asan
+cmake --preset linux-gcc-asan
+cmake --build --preset linux-gcc-asan
+ctest --preset linux-gcc-asan
 ```
+
+- CI 另用 `win-msvc-ninja` / `win-msvc-ninja-asan`（Ninja + MSVC；GitHub runner 无 VS2019 镜像），
+  不属于本机验收矩阵。
 
 - 调试：VSCode 双端配置见 `.vscode/launch.json`（Windows: cppvsdbg；WSL: cppdbg + gdb）。
 - **Windows ASan 注意**：ASan 运行时 DLL 不在默认 PATH，`win-msvc-asan` 的构建与 `ctest` 必须在
